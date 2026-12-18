@@ -61,7 +61,7 @@ def main():
                 return transcribe(model_path, samples, duration, "cuda")
         except RuntimeError as error:
             print(f"CUDA transcription failed; retrying on CPU: {error}", file=sys.stderr)
-            report("fallback")
+            report("fallback", device="cpu", detail="GPU 初始化失敗，改用 CPU 繼續辨識。")
     return transcribe(model_path, samples, duration, "cpu" if device == "auto" else device)
 
 

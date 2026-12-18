@@ -13,12 +13,14 @@ function findBrowser() {
   throw new Error('Install Chrome or Microsoft Edge to open the desktop window.');
 }
 
-export function openDesktop(port, secure = false) {
+export function openDesktop(port, secure = false, { compact = true } = {}) {
   if (process.platform !== 'win32') throw new Error('桌面小視窗需要 Windows。');
-  const url = `${secure ? 'https' : 'http'}://localhost:${port}/?compact=1#today`;
+  const page = compact ? '/?compact=1#today' : '/#today';
+  const url = `${secure ? 'https' : 'http'}://localhost:${port}${page}`;
   const browser = findBrowser();
+  const windowSize = compact ? '420,640' : '1280,900';
   return new Promise((done, fail) => {
-    const child = spawn(browser, [`--app=${url}`, '--window-size=365,460'], {
+    const child = spawn(browser, [`--app=${url}`, `--window-size=${windowSize}`], {
       detached: true, stdio: 'ignore', windowsHide: false
     });
     child.once('error', fail);
@@ -57,5 +59,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     if (!await running()) throw new Error('Could not start Bullet Journal. Check whether the port is already in use.');
   }
-  await openDesktop(port, secure);
+  await openDesktop(port, secure, { compact: !process.argv.slice(2).includes('--full') });
 }

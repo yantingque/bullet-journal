@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f5ef">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png?v=2.0.9">
+  <link rel="icon" href="/icon-192.png?v=2.0.9">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/paper.css">
   <title>子彈筆記</title>
   <script type="module" src="/app.mjs"></script>
 </head>
@@ -16,20 +17,24 @@
     <aside>
       <div class="brand-row">
         <a class="brand" href="#today"><img src="/icon-192.png" alt="">子彈筆記</a>
-        <output id="sync" aria-live="polite"></output>
+        <button id="sync" class="sync-indicator" type="button" aria-live="polite" aria-haspopup="dialog" aria-controls="offline-review" title="查看連線與同步狀態">○ 確認連線</button>
       </div>
       <nav aria-label="筆記頁面">
         <a href="#today"><span aria-hidden="true">◉</span> 今天</a>
         <a href="#inbox"><span aria-hidden="true">▤</span> 捕捉箱</a>
         <a href="#projects"><span aria-hidden="true">⌘</span> 專案</a>
+        <a href="#calendar"><span aria-hidden="true">▦</span> 行事曆</a>
+        <a href="#finance"><span aria-hidden="true">＄</span> 記帳</a>
         <a href="#week"><span aria-hidden="true">▦</span> 本週</a>
-        <button id="nav-more" class="quiet" type="button" aria-expanded="false" aria-controls="nav-extra">更多 <span aria-hidden="true">▾</span></button>
-        <div id="nav-extra">
+        <button id="nav-more" class="quiet" type="button" aria-expanded="false" aria-controls="mobile-more" aria-haspopup="dialog">更多功能 <span aria-hidden="true">↗</span></button>
+        <div id="nav-extra" hidden>
           <a href="#future"><span aria-hidden="true">◫</span> 未來誌</a>
           <a href="#alerts"><span aria-hidden="true">◷</span> 提醒</a>
           <a href="#routines"><span aria-hidden="true">↻</span> 日常</a>
           <a href="#notes"><span aria-hidden="true">✎</span> 日誌與筆記</a>
           <a href="#meetings"><span aria-hidden="true">▣</span> 會議紀錄</a>
+          <a href="#glossary">Aㄅ 共用詞彙表</a>
+          <a href="#tasks"><span aria-hidden="true">◷</span> AI 任務中心</a>
           <a href="#health"><span aria-hidden="true">♡</span> 健康</a>
           <button id="guide-open" class="quiet" type="button" aria-haspopup="dialog" hidden><span aria-hidden="true">?</span> 教學</button>
         </div>
@@ -39,9 +44,9 @@
     <main>
       <section id="login" class="login" hidden>
         <h1>配對這台裝置</h1>
-        <p>輸入啟動子彈筆記時顯示的密碼。手機和電腦使用同一組密碼。</p>
+        <p>輸入配對密碼，或已保存的一次性復原碼。登入後每台裝置使用獨立配對。</p><p>忘記密碼時，可在服務電腦的子彈筆記資料夾執行 Recover-Access.cmd 查看原配對碼。</p>
         <form id="login-form">
-          <label>配對密碼<input name="code" type="password" required autocomplete="current-password"></label>
+          <label>配對密碼／一次性復原碼<input name="code" type="password" required autocomplete="current-password"></label>
           <button class="primary">配對</button>
         </form>
         <p id="login-error" role="alert"></p>
@@ -49,9 +54,14 @@
       <section id="journal" hidden>
         <header class="pagehead">
           <div><p id="date-label" class="eyeline"></p><h1 id="page-title"></h1></div>
-          <button id="add" class="primary" type="button">＋ 快速記錄</button>
+          <div class="page-actions"><button id="home-settings-open" class="quiet" type="button" aria-haspopup="dialog" hidden>自訂首頁</button><button id="global-search-open" type="button" class="quiet" aria-label="全站搜尋" title="全站搜尋（Ctrl+K）"><span aria-hidden="true">⌕</span><span class="search-label"> 搜尋</span></button><button type="button" class="quiet desktop-action" data-finance="transaction">記一筆</button><a class="quiet desktop-action" href="#alerts">◷ 提醒</a><button id="add" class="primary" type="button">＋ 快速記錄</button></div>
         </header>
+        <div id="sync-banner" role="status" hidden><span></span><button type="button" class="quiet" data-open-sync>查看</button></div>
         <div id="view"></div>
+        <footer id="compact-footer" class="compact-footer" aria-label="小視窗捷徑" hidden>
+          <a href="/#today" target="_blank" rel="noopener">完整筆記 ↗</a>
+          <a href="/#projects" target="_blank" rel="noopener">專案 ↗</a>
+        </footer>
         <p id="message" role="status"></p>
         <button id="voice-add" type="button" aria-label="語音新增" title="語音新增" hidden>
           <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -64,6 +74,32 @@
       </footer>
     </main>
   </div>
+  <nav class="bottom-nav" aria-label="手機主導覽"><a href="#today"><span>◉</span>今天</a><a href="#calendar"><span>▦</span>行事曆</a><a href="#finance"><span>＄</span>記帳</a><a href="#notes"><span>✎</span>筆記</a><button id="mobile-more-open" type="button"><span>•••</span>更多</button></nav>
+  <dialog id="mobile-more" aria-labelledby="more-title" aria-describedby="more-description">
+    <header class="dialog-head more-header"><div class="more-brand"><img src="/icon-192.png?v=2.0.9" alt=""><div><p class="more-eyebrow">你的筆記工具箱</p><h2 id="more-title">更多功能</h2></div></div><button id="mobile-more-close" class="quiet" type="button" aria-label="關閉更多功能">✕</button></header>
+    <p id="more-description">從整理想法，到照顧日常，選擇接下來要用的工具。</p>
+    <nav class="more-sections" aria-label="更多功能分類"></nav>
+  </dialog>
+  <dialog id="home-layout-editor" aria-labelledby="home-layout-title" aria-describedby="home-layout-help">
+    <form>
+      <header class="dialog-head"><h2 id="home-layout-title">自訂首頁</h2><button class="quiet" type="button" data-home-close aria-label="關閉首頁設定">✕</button></header>
+      <p id="home-layout-help" class="muted">勾選要顯示的區塊，用上下箭頭調整順序。雙欄由左至右排列；手機一律由上往下。沒有內容的逾期、日常區塊會自動略過。</p>
+      <p class="muted">設定保存在此裝置，電腦與手機可分別調整；隱藏區塊不會刪除內容或關閉提醒。</p>
+      <label>桌機排列<select name="columns"><option value="2">雙欄</option><option value="1">單欄</option></select></label>
+      <ol aria-label="首頁區塊順序與顯示"></ol>
+      <p role="status" aria-live="polite"></p>
+      <footer class="dialog-actions"><button type="button" class="quiet" data-home-reset>恢復預設</button><button type="button" class="quiet" data-home-cancel>取消</button><button type="submit" class="primary">套用</button></footer>
+    </form>
+  </dialog>
+  <dialog id="global-search" aria-labelledby="global-search-title">
+    <header class="dialog-head"><h2 id="global-search-title">全站搜尋</h2><button id="global-search-close" type="button" class="quiet" aria-label="關閉搜尋">✕</button></header>
+    <form role="search">
+      <label>關鍵字<input name="query" type="search" maxlength="200" autocomplete="off" placeholder="搜尋任務、專案、筆記或會議內容"></label>
+      <div class="search-filters"><label>類型<select name="type"></select></label><label class="check"><input name="archived" type="checkbox">包含已封存</label><button class="primary" type="submit">搜尋</button></div>
+    </form>
+    <p id="global-search-status" role="status" aria-live="polite"></p>
+    <ul id="global-search-results" aria-label="搜尋結果"></ul>
+  </dialog>
   <dialog id="guide" aria-labelledby="guide-title" aria-describedby="guide-text">
     <header class="dialog-head">
       <p id="guide-progress" class="muted"></p>
@@ -161,9 +197,17 @@
       </footer>
     </form>
   </dialog>
+  <dialog id="task-result" aria-labelledby="task-result-title">
+    <header class="dialog-head"><h2 id="task-result-title">任務結果</h2><button type="button" class="quiet" id="task-result-close" aria-label="關閉">✕</button></header>
+    <label>結果預覽<textarea id="task-result-text" rows="12" readonly></textarea></label>
+    <details id="task-result-original" hidden><summary>校正前辨識原文</summary><textarea id="task-result-original-text" rows="8" readonly aria-label="校正前辨識原文"></textarea></details>
+    <button id="task-result-apply" type="button" class="primary">帶入紀錄並核對</button>
+  </dialog>
   <dialog id="meeting-editor" aria-labelledby="meeting-title">
     <form id="meeting-form">
       <header class="dialog-head"><h2 id="meeting-title">會議紀錄</h2><button type="button" class="quiet" id="meeting-close" aria-label="關閉">✕</button></header>
+      <p id="meeting-draft-status" class="muted" role="status"></p>
+      <input type="hidden" name="audioId">
       <label>紀錄類別<select name="meetingKind"></select></label>
       <label>名稱<input name="title" maxlength="160" required></label>
       <label>日期<input name="date" type="date" required></label>
@@ -192,24 +236,51 @@
           </select></label>
           <div class="toolbar">
             <button id="meeting-transcribe" class="quiet" type="button">轉成逐字稿</button>
+            <button id="meeting-save-audio" class="quiet" type="button">保存錄音</button>
             <button id="meeting-cancel-transcribe" class="quiet" type="button" hidden>取消轉錄</button>
             <a id="meeting-download" class="quiet" download>下載錄音</a>
           </div>
           <p id="meeting-transcription-status" class="muted" role="status"></p>
           <progress id="meeting-transcription-progress" max="100" aria-label="錄音轉錄進度" hidden></progress>
-          <span id="meeting-transcription-time" class="muted" aria-hidden="true" hidden></span>
-          <small>錄音留在這個視窗。若要保留音檔，請先下載。</small>
+          <small>按「保存錄音」或儲存紀錄後，音檔會留在服務電腦，也可以下載另外備份。</small>
         </div>
       </fieldset>
       <label>逐字稿<textarea name="transcript" maxlength="180000" rows="6" placeholder="錄音轉錄後會顯示在這裡，也可以貼上會議字幕或手動輸入。"></textarea></label>
+      <section id="meeting-corrections" class="panel" hidden></section>
+      <details id="meeting-transcript-player" open>
+        <summary>逐字稿對照播放</summary>
+        <p class="muted">點時間即可跳到錄音並播放，播放中的段落會標示。文字可在上方逐字稿修改。</p>
+        <button id="meeting-transcript-pause" class="quiet" type="button" disabled>暫停播放</button>
+        <div id="meeting-transcript-segments"></div>
+        <p id="meeting-transcript-playback-status" class="muted" role="status"></p>
+      </details>
+      <div class="toolbar"><button id="meeting-remember-term" type="button" class="quiet">記住詞彙校正</button><button id="meeting-apply-glossary" type="button" class="quiet">套用共用詞彙</button></div>
       <button id="meeting-summarize" class="quiet" type="button">本地 AI 整理</button>
       <p id="meeting-status" class="muted" role="status"></p>
-      <progress id="meeting-summary-progress" aria-label="AI 整理進度" hidden></progress>
+      <p id="meeting-job-status" class="muted" role="status"></p>
+      <button id="meeting-job-result" class="quiet" type="button" hidden>帶入任務結果</button>
+      <a href="#tasks" id="meeting-open-tasks">查看 AI 任務中心</a>
       <label>整理內容<textarea name="notes" maxlength="12000" rows="7"></textarea></label>
+      <button id="meeting-convert-tasks" class="quiet" type="button">從摘要勾選待辦並轉成任務</button>
+      <section id="meeting-linked-tasks" hidden>
+        <h3>這份紀錄建立的任務</h3>
+        <div id="meeting-linked-task-list"></div>
+      </section>
       <footer class="dialog-actions">
         <button id="meeting-delete" class="quiet" type="button" hidden>移到垃圾桶</button>
         <button class="primary" type="submit">儲存會議紀錄</button>
+        <button id="meeting-save-copy" class="quiet" type="button" hidden>另存新筆</button>
       </footer>
+    </form>
+  </dialog>
+  <dialog id="meeting-actions-editor" aria-labelledby="meeting-actions-title">
+    <form id="meeting-actions-form">
+      <header class="dialog-head"><h2 id="meeting-actions-title">摘要待辦轉成任務</h2><button type="button" class="quiet" id="meeting-actions-close" aria-label="關閉">✕</button></header>
+      <p class="muted">勾選要新增的待辦，核對名稱與日期。確認後會一起保存來源紀錄及任務。</p>
+      <label>上級專案（套用到本次勾選任務）<select name="parentId"></select></label>
+      <div id="meeting-actions-list"></div>
+      <p id="meeting-actions-status" role="status"></p>
+      <footer class="dialog-actions"><button class="primary" type="submit">新增勾選任務</button></footer>
     </form>
   </dialog>
   <dialog id="voice-editor" aria-labelledby="voice-title">
@@ -225,7 +296,8 @@
         <label>誤聽寫法與正確拼法
           <textarea id="voice-terms" rows="3" maxlength="2000" placeholder="派森 = Python&#10;吉特哈勃 = GitHub" aria-describedby="voice-terms-help"></textarea>
         </label>
-        <small id="voice-terms-help">每行一組，用等號隔開。詞彙儲存在這台裝置的瀏覽器。</small>
+        <button id="voice-shared-glossary" type="button" class="quiet">新增共用詞彙</button>
+        <small id="voice-terms-help">每行一組，用等號隔開。這是此裝置的舊詞彙，可到「更多 → 共用詞彙表」匯入；同名時以啟用的共用詞彙為準。</small>
       </details>
       <p id="voice-error" role="alert"></p>
       <section id="voice-proofread-result" hidden aria-label="語句檢查結果">
@@ -259,7 +331,10 @@
         <button class="quiet" type="button" data-type="E" aria-pressed="false">事件</button>
       </div>
       <button class="quiet" id="open-batch" type="button" hidden>批次新增任務</button>
+      <p id="entry-draft-status" class="muted" role="status"></p>
+      <button id="entry-meeting-source" type="button" class="quiet" hidden>開啟來源會議紀錄</button>
       <label>項目<input name="title" maxlength="160" required placeholder="想到什麼？"></label>
+      <section id="entry-project-items" aria-label="專案關聯事項" hidden></section>
       <div class="voice-input" id="entry-voice" hidden>
         <button class="quiet" type="button">語音輸入</button>
         <small role="status"></small>
@@ -301,6 +376,8 @@
         <button type="button" class="quiet" id="archive">封存</button>
         <button type="button" class="quiet danger" id="delete-entry" hidden>刪除</button>
         <button type="submit" class="primary">儲存</button>
+        <button type="button" class="quiet" id="entry-save-copy" hidden>另存新筆</button>
+        <button type="button" class="quiet" id="entry-load-latest" hidden>載入最新版本</button>
         <button type="submit" class="quiet quick-continue" id="save-continue" hidden>儲存並繼續</button>
         <button type="button" class="quiet" id="voice-skip" hidden>略過這筆</button>
         <button type="button" class="quiet" id="voice-edit-transcript" hidden>修改辨識文字／檢查語句</button>

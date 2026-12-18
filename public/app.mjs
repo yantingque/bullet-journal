@@ -1,9 +1,27 @@
+import { money } from './finance-model.mjs';
+import { offlineRequest, syncLabel, offlinePanel, wireOffline } from './offline.mjs';
+import { financeView, wireFinance } from './finance.mjs';
+import { wireCalendar } from './calendar.mjs';
+import { androidPanel, syncAndroid, wireAndroid } from './android.mjs';
 import { agenda, byTaskPriority, dayKey, sunday, trashExpiry, parseNumericDate, parseNumericTime, recurringOn, routineWeeks, voiceRoutineGoals, correctVoiceTerms, parseVoiceGlossary, reviseVoiceTranscript, shift, statuses, types, healthMetrics, meetingKinds } from './model.mjs';
+import { applicableTerms, termKey } from './glossary.mjs';
+import { glossaryView, wireGlossary } from './glossary-ui.mjs';
 import { createMeetingEditor } from './meeting.mjs';
+import { protectDraft, draftStore } from './drafts.mjs';
+import { backupPanel, wireBackups } from './backups.mjs';
+import { wireTaskCenter } from './tasks.mjs';
+import { wireSearch } from './search.mjs';
+import { HOME_BLOCKS, wireHomeLayout } from './home-layout.mjs';
+import { undoableChange, wireUndo } from './undo.mjs';
+import { notificationPanel, runtimePanel, wireStatus } from './status.mjs';
+import { deliveryState } from './diagnostics-model.mjs';
+import {productPanel,wireProductivity} from './productivity.mjs';
+import {wireQuickCapture} from './quick-capture.mjs';
 
 const $ = selector => document.querySelector(selector);
-const titles = { today: '今天', inbox: '捕捉箱', projects: '專案', week: '本週行事曆', future: '未來誌', alerts: '提醒', routines: '日常', notes: '日誌與筆記', meetings: '會議紀錄', health: '健康' };
+const titles = { calendar: '行事曆', finance: '記帳', glossary: '共用詞彙表', today: '今天', inbox: '捕捉箱', projects: '專案', week: '本週行事曆', future: '行事曆', alerts: '提醒', routines: '日常', notes: '日誌與筆記', meetings: '會議紀錄', tasks: 'AI 任務中心', health: '健康' };
 let state = null;
+let financeCache = null, financeCacheVersion = -1;
 let draft = null;
 let inboxMode = 'open';
 let taskFilter = 'all';
@@ -29,12 +47,43 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, symbol => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[symbol]));
 const empty = label => `<p class="empty">${label}</p>`;
+const settingsStore = draftStore('settings');
+let settingsDraft = settingsStore.read('current');
 
 function addNumericFields(container) {
   for (const picker of container.querySelectorAll('input[type="date"], input[type="time"]')) {
     const label = picker.closest('label');
     const title = label.firstChild.textContent.trim();
     const date = picker.type === 'date';
+    if (!date) {
+      picker.type = 'text';
+      picker.dataset.clock = '';
+      picker.inputMode = 'numeric';
+      picker.maxLength = 5;
+      picker.placeholder = '24 小時制，例如 1300 或 13:00';
+      picker.pattern = '(?:[01][0-9]|2[0-3]):?[0-5][0-9]';
+      picker.title = '24 小時制，輸入 0000 至 2359 或 HH:mm';
+      picker.autocomplete = 'off';
+      picker.applyNumericInput = () => {
+        if (picker.disabled || !picker.value.trim()) return true;
+        const normalized = parseNumericTime(picker.value.replace(':', ''));
+        picker.setCustomValidity(normalized ? '' : '請輸入 24 小時制時間，例如 1300 或 13:00。');
+        if (!normalized) {
+          picker.reportValidity();
+          return false;
+        }
+        picker.value = normalized;
+        return true;
+      };
+      picker.addEventListener('input', () => picker.setCustomValidity(''));
+      picker.addEventListener('change', () => picker.applyNumericInput());
+      picker.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        picker.applyNumericInput();
+      });
+      continue;
+    }
     const wrapper = document.createElement('div');
     wrapper.className = 'numeric-field';
     label.before(wrapper);
@@ -81,10 +130,13 @@ function addNumericFields(container) {
 }
 
 function applyNumericFields(container) {
-  return [...container.querySelectorAll('.numeric-field')].every(field => field.applyNumericInput());
+  return [...container.querySelectorAll('.numeric-field, input[data-clock]')].every(field => field.applyNumericInput());
 }
 
 function syncNumericFields(container, reset = false) {
+  for (const clock of container.querySelectorAll('input[data-clock]')) {
+    if (reset || clock.disabled) clock.setCustomValidity('');
+  }
   for (const wrapper of container.querySelectorAll('.numeric-field')) {
     const picker = wrapper.querySelector('label input');
     const shorthand = wrapper.lastElementChild;
@@ -109,6 +161,15 @@ let savingEntry = false;
 const quickTypes = $('#quick-types');
 const quickSchedule = $('#quick-schedule');
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let nativeVoiceTarget;
+addEventListener('journal-native-speech',event=>{
+  const target=nativeVoiceTarget;nativeVoiceTarget=null;if(!target)return;
+  target.button.disabled=false;
+  if(!target.dialog.open||target.field.disabled)return;
+  const transcript=String(event.detail||'').trim();
+  if(transcript){target.field.value=[target.field.value.trim(),transcript].filter(Boolean).join(target.separator);target.field.dispatchEvent(new Event('input',{bubbles:true}));target.status.textContent='語音已轉為文字，請核對後儲存。';target.onTranscript?.();}
+  else target.status.textContent='沒有收到語音文字，可重新輸入。';
+});
 const isWindows = (navigator.userAgentData?.platform || navigator.platform).startsWith('Win');
 
 function wireVoiceInput(container, field, dialog, separator = ' ', onTranscript = null, language = null) {
@@ -155,6 +216,7 @@ function wireVoiceInput(container, field, dialog, separator = ' ', onTranscript 
   reset();
   button.onclick = () => {
     if (field.disabled) return;
+    if(window.JournalAndroid?.recognize){nativeVoiceTarget={field,dialog,button,status,separator,onTranscript};button.disabled=true;status.textContent='正在使用手機語音辨識…';window.JournalAndroid.recognize(language?.value||'zh-TW');return;}
     if (!SpeechRecognition) {
       field.focus();
       status.textContent = fallback;
@@ -231,18 +293,19 @@ form.elements.type.innerHTML = Object.entries(types).filter(([key]) => key !== '
 form.elements.status.innerHTML = Object.entries(statuses).map(([key, label]) => `<option value="${key}">${label}</option>`).join('');
 const registration = navigator.serviceWorker?.register('/sw.js').catch(() => null);
 const moreNav = $('#nav-more');
-const extraNav = $('#nav-extra');
 const guide = $('#guide');
 const guideOpen = $('#guide-open');
 const guideSteps = [
   ['從今天開始', '嗨！先打開「今天」看看接下來要做什麼。完成一件事，就按旁邊的完成按鈕。', 'today', '前往今天'],
   ['先記下來，稍後再整理', '想到事情時，按「＋ 快速記錄」把它存進捕捉箱。打開捕捉箱後，點一筆記錄就能補上分類或日期。', 'inbox', '前往捕捉箱'],
-  ['試試用說的', '在「今天」點右下角的麥克風，試著說「明天寄報價，附上修正版」。先核對項目、筆記和日期，再決定要不要儲存。', 'today', '前往語音入口'],
+  ['試試用說的', '點右下角麥克風，可說「新增兩個任務，一個是明天寄報價，還有後天整理資料」。快速新增總覽可一次核對所有項目；需要時補日期、專案及日常頻率，勾選後一次套用。', 'today', '前往語音入口'],
   ['把事情排進日曆', '安排哪天做就填排程日期，有交付期限才填截止日。到「本週」看接下來的安排，到「未來誌」可切換月曆和全年總覽。', 'week', '前往本週'],
   ['把大事拆成小步驟', '打開一個專案，按「新增子任務」。你可以在專案裡看完成進度和時間軸。', 'projects', '前往專案'],
   ['建立自己的日常', '固定星期做的事可以設排程。每週只想做滿幾天，就選「每週自選時間」，做完回來打卡。', 'routines', '前往日常'],
   ['留下日誌與量測', '到「日誌與筆記」記下今天的想法。到「健康」可以手動新增量測，或辨識體脂機截圖，確認數字後再儲存。', 'health', '前往健康'],
-  ['準備好了', '下次想複習，打開「更多 → 教學」即可從頭再走一次。需要通知時，可以到「提醒」設定。', 'alerts', '前往提醒']
+  ['回顧與接續安排', '在日誌與筆記或本週按「每日／每週回顧」，查看完成、日常與收支，勾選要接續安排的任務。', 'notes', '前往回顧入口'],
+  ['保護資料與裝置', '到提醒頁建立含錄音的完整備份、管理已配對裝置，並另外保存一次性復原碼。錄音中斷時，可從紀錄編輯器找回已保存片段。', 'alerts', '前往備份與裝置'],
+  ['準備好了', '到提醒頁設定勿擾、稍後提醒與未查看清單，並用測試精靈實際驗證通知。下次想複習，打開「更多 → 使用教學」即可。', 'alerts', '前往提醒']
 ];
 let guideStep = 0;
 
@@ -280,22 +343,8 @@ $('#guide-next').onclick = () => {
   }
 };
 $('#guide-try').onclick = () => guide.close();
-guide.addEventListener('close', () => moreNav.focus({ preventScroll: true }));
-moreNav.onclick = () => {
-  moreNav.setAttribute('aria-expanded', String(moreNav.getAttribute('aria-expanded') === 'false'));
-};
-document.addEventListener('click', event => {
-  if (moreNav.getAttribute('aria-expanded') !== 'true' || moreNav.contains(event.target)) return;
-  const insideMenu = extraNav.contains(event.target);
-  if (insideMenu && !event.target.closest('a')) return;
-  moreNav.setAttribute('aria-expanded', 'false');
-  if (insideMenu) moreNav.focus({ preventScroll: true });
-});
-moreNav.closest('nav').addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || moreNav.getAttribute('aria-expanded') !== 'true') return;
-  moreNav.setAttribute('aria-expanded', 'false');
-  moreNav.focus({ preventScroll: true });
-});
+guide.addEventListener('close', () => (innerWidth <= 820 ? $('#mobile-more-open') : moreNav).focus({ preventScroll: true }));
+moreNav.onclick = openMore;
 addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installPrompt = event;
@@ -306,11 +355,32 @@ $('#install').onclick = async () => {
   $('#install').hidden = true;
 };
 const compact = new URLSearchParams(location.search).has('compact');
+const homeFoldState = new Map();
+function homePanelOpen(id) {
+  if (!homeFoldState.has(id)) {
+    try { homeFoldState.set(id, localStorage.getItem('journal-home-fold:' + id) !== 'closed'); }
+    catch { homeFoldState.set(id, true); }
+  }
+  return homeFoldState.get(id) ? 'open' : '';
+}
+$('#view').addEventListener('toggle', event => {
+  const panel = event.target;
+  if (!panel.matches?.('details[data-home-fold]') || !panel.isConnected) return;
+  homeFoldState.set(panel.id, panel.open);
+  try { localStorage.setItem('journal-home-fold:' + panel.id, panel.open ? 'open' : 'closed'); } catch {}
+}, true);
 if (compact) {
   document.body.classList.add('compact');
+  $('#compact-footer').hidden = false;
+  $('#view').tabIndex = 0;
+  $('#view').setAttribute('role', 'region');
+  $('#view').setAttribute('aria-label', '今日行程與待辦，可用滾輪或方向鍵捲動');
   $('#add').textContent = '＋';
   $('#add').setAttribute('aria-label', '快速記錄');
 }
+const homeLayout = wireHomeLayout({ changed: () => {
+  if (state && !compact && (!location.hash || location.hash === '#today')) render();
+} });
 $('#compact').onclick = async () => {
   try {
     await request('desktop', {});
@@ -320,12 +390,8 @@ $('#compact').onclick = async () => {
 };
 
 async function request(path, data) {
-  const response = await fetch('/api/' + path, data === undefined ? { cache: 'no-store' } : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
-  });
-  const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
-  return result;
+  if (data !== undefined && ['local-ai', 'health-photo'].includes(path)) return statusUI.track(() => offlineRequest(path, data), path === 'health-photo' ? path : data.mode);
+  return offlineRequest(path,data);
 }
 
 function showError(error) {
@@ -339,15 +405,28 @@ async function refresh() {
   try {
     const next = await request('state');
     if (previousRevision !== revision) return;
-    const changed = JSON.stringify(next) !== JSON.stringify(state);
+    if (financeCacheVersion !== next.financeVersion) {
+      try {
+        const finance = await request('finance');
+        financeCache = finance.data; financeCacheVersion = finance.version;
+      } catch (error) {
+        if (error.status === 401) throw error;
+        // Keep core notes available; the sync banner reports the failed finance read.
+      }
+      if (previousRevision !== revision) return;
+    }
+    const changed = JSON.stringify({...next,android:undefined}) !== JSON.stringify(state?{...state,android:undefined}:state);
     state = next;
+    void productUI.upgrade();
     $('#login').hidden = true;
     $('#journal').hidden = false;
     guideOpen.hidden = compact;
-    $('#sync').textContent = '● 已同步';
+    $('#sync').textContent = syncLabel();
+    syncAndroid(state,financeCache);
+    void androidUI.route();
     const deadlineChanged = renderedOverdue !== overdueKey();
     if (changed || deadlineChanged || renderAfterSettingsEdit) {
-      if ($('#view form')?.contains(document.activeElement)) {
+      if ((settingsDraft && $('#settings')) || (backupUI.editing() && $('#backup-panel')) || $('#view form')?.contains(document.activeElement)) {
         renderAfterSettingsEdit = true;
         return;
       }
@@ -356,12 +435,13 @@ async function refresh() {
     }
   } catch (error) {
     if (error.status === 401 || !state) {
+      if(error.status===401){dispatchEvent(new Event('journal-auth-lost'));document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());try{window.JournalAndroid?.update(JSON.stringify({day:dayKey(),updatedAt:0,pendingWrites:0,offline:true,next:null,count:0,upcoming:[],reminders:[],alarms:[]}));window.JournalAndroid?.disable();}catch{}}
       $('#login').hidden = false;
       $('#journal').hidden = true;
       guideOpen.hidden = true;
       if (error.status !== 401) $('#login-error').textContent = '暫時無法連線。請確認筆記服務已啟動。';
     }
-    $('#sync').textContent = error.status === 401 ? '尚未配對' : '○ 等待連線';
+    $('#sync').textContent = syncLabel();
   } finally {
     syncing = false;
   }
@@ -407,6 +487,7 @@ function itemRow(item, actions = false) {
     <button class="entry-main" data-action="edit" data-id="${item.id}">
       <strong>${escape(item.title)}</strong><small>${escape(meta)}${project ? ' · ' + escape(project.title) : ''}</small>
       ${item.next ? `<span class="next-text">${escape(item.next)}</span>` : ''}
+      ${item.sourceMeetingId ? `<small>來源紀錄 · ${escape(state.items.find(source => source.id === item.sourceMeetingId)?.title || '來源已移至垃圾桶或刪除')}</small>` : ''}
     </button>${buttons}</li>`;
 }
 
@@ -482,31 +563,27 @@ function compactToday() {
   <details id="compact-inbox" class="compact-section">
     <summary>捕捉箱 <span>${captures.length} 件待整理</span></summary>
     ${entryList(captures, '沒有待整理的捕捉', false, (a, b) => b.created.localeCompare(a.created))}
-  </details>
-  <footer class="compact-footer">
-    <a href="/#today" target="_blank" rel="noopener">完整筆記 ↗</a>
-    <a href="/#projects" target="_blank" rel="noopener">專案 ↗</a>
-  </footer>`;
+  </details>`;
 }
 
 function todayView() {
   if (compact) return compactToday();
   const { today, overdue, focus, next } = agenda(state.items, state.day);
-  const hero = next ? `
-    <button class="focus-title" data-action="edit" data-id="${next.id}">${escape(next.title)}</button>
-    <p>${escape(next.next || '開啟筆記查看細節')}</p>
-    <button class="focus-action" data-action="done" data-id="${next.id}">✓ 完成這件事</button>` : `
-    <h3>今天沒有待執行的任務</h3><button class="focus-action" data-action="new-today">新增今日任務</button>`;
-  const events = today.filter(isEvent);
-  const list = today.filter(item => !events.includes(item));
-  return `<div class="today-grid">
-    <section class="focus"><div class="focus-label"><span>✦</span> ${focus ? '今日焦點' : '下一件事'}</div>${hero}</section>
-    <section class="panel events"><h2>今日行程</h2>${entryList(events, '今天沒有排定行程。')}</section>
-    <section class="panel tasks"><h2>今日事項 <span>${list.length}</span></h2>${entryList(list, '今天還沒有安排事項。', true)}</section>
-    <section class="panel overdue"><h2>逾期未完成 <span>${overdue.length}</span></h2>${entryList(overdue, '沒有逾期的任務。', true)}</section>
-    ${recurringList(state.day, true)}
-    ${routineGoals(state.rules || [], { onlyQuota: true })}
-  </div>`;
+  const events = today.filter(isEvent), tasks = today.filter(i=>i.type==='T');
+  const stats=state.financeSummary;
+  const notes=state.items.filter(i=>['N','J','A'].includes(i.type)&&!i.archived).sort((a,b)=>(b.updated||b.created||'').localeCompare(a.updated||a.created||'')).slice(0,3);
+  const blocks = {
+    focus: `<section class="paper-focus"><small>${focus?'今日焦點':'下一件事'}</small>${next?`<button class="focus-title" data-action="edit" data-id="${next.id}">${next.time||''} ${escape(next.title)}</button><button class="focus-action" data-action="done" data-id="${next.id}">✓ 完成</button>`:'<strong>今天沒有待執行的任務</strong><button class="quiet" data-action="new-today">＋ 新增任務</button>'}</section>`,
+    events: `<section class="panel events"><h2>今日行程 <span>24 小時制</span></h2>${entryList(events,'今天沒有排定行程。')}</section>`,
+    tasks: `<section class="panel tasks"><h2>今日待辦 <span>${tasks.filter(i=>i.status!=='done').length} 項未完成</span></h2>${entryList(tasks,'今天尚無待辦。',true)}</section>`,
+    overdue: overdue.length ? `<section class="panel overdue"><h2>逾期未完成 <span>${overdue.length}</span></h2>${entryList(overdue,'',true)}</section>` : '',
+    recurring: recurringList(state.day,true), goals: routineGoals(state.rules||[],{onlyQuota:true}),
+    money: `<details id="home-money" class="panel home-fold" data-home-fold ${homePanelOpen('home-money')}><summary><h2>收支摘要</h2></summary><div class="home-fold-body"><div class="home-fold-actions"><button type="button" class="quiet" data-finance="transaction">記一筆</button></div><div class="money-summary"><div><span>今日支出</span><strong>${money(stats?.today||0)}</strong></div><div><span>本月預算</span><strong>${stats?.budget==null?'尚未設定':money(stats.budget)}</strong></div><div><span>本月已用</span><strong>${money(stats?.expenses||0)}</strong></div><div><span>剩餘預算</span><strong>${stats?.remaining==null?'—':money(stats.remaining)}</strong></div><div><span>代繳費用</span><strong>${money(stats?.pending||0)}</strong></div></div><a class="paper-note" href="#finance">查看完整帳務 →</a></div></details>`,
+    notes: `<details id="home-notes" class="panel home-fold" data-home-fold ${homePanelOpen('home-notes')}><summary><h2>最新筆記</h2></summary><div class="home-fold-body">${notes.map(i=>`<button class="paper-note entry-main" data-action="edit" data-id="${i.id}">${escape(i.title)}</button>`).join('')||'<p class="empty">尚無筆記</p>'}</div></details>`
+  };
+  const layout = homeLayout.current(), labels = new Map(HOME_BLOCKS.map(block => [block.id, block.title]));
+  const visible = layout.order.filter(id => !layout.hidden.includes(id) && blocks[id]);
+  return `<div class="paper-home home-custom-grid" data-home-columns="${layout.columns}">${visible.map(id => `<div class="home-block ${['recurring','goals','money','notes'].includes(id) ? 'paper-support' : 'paper-main'}" data-home-block="${id}" aria-label="${labels.get(id)}">${blocks[id]}</div>`).join('') || '<section class="panel home-layout-empty"><p>首頁目前沒有顯示區塊。</p><button type="button" class="quiet" data-action="customize-home">自訂首頁</button></section>'}</div>`;
 }
 
 function inboxView() {
@@ -597,18 +674,28 @@ function toggleTimelineFilter(button) {
   document.getElementById(id).querySelector('[data-action="timeline-filter"]').focus({ preventScroll: true });
 }
 
+function projectBuckets(id) {
+  const children = state.items.filter(item => item.parentId === id && !item.deleted && ['T', 'N'].includes(item.type));
+  return [
+    { key: 'pending', label: '未完成任務', rows: children.filter(item => item.type === 'T' && !item.archived && item.status !== 'done').sort(byTaskPriority) },
+    { key: 'completed', label: '已完成任務', rows: children.filter(item => item.type === 'T' && !item.archived && item.status === 'done').sort(byTime) },
+    { key: 'notes', label: '專案筆記', rows: children.filter(item => item.type === 'N' && !item.archived).sort(byTime) },
+    { key: 'archived', label: '已封存', rows: children.filter(item => item.archived).sort(byTime) }
+  ];
+}
 function projectsView() {
   const projects = state.items.filter(item => item.type === 'P' && !item.archived).sort(byTime);
   return `<div class="toolbar"><button class="quiet selected" data-action="new-project">＋ 新增專案</button></div>
     ${projects.map(project => {
-      const tasks = state.items.filter(item => item.type === 'T' && item.parentId === project.id);
-      const completed = tasks.filter(item => item.status === 'done').length;
-      const activeTasks = tasks.filter(task => !task.archived);
-      const notes = state.items.filter(item => item.type === 'N' && item.parentId === project.id && !item.archived);
+      const buckets = projectBuckets(project.id);
+      const completed = buckets[1].rows.length;
+      const activeTasks = [...buckets[0].rows, ...buckets[1].rows];
       const next = activeTasks.filter(task => task.status !== 'done').sort(byTaskPriority)[0];
       return `<details id="project-${project.id}" class="panel spaced project-tree">
-        <summary><strong>${escape(project.title)}</strong><span>已完成 ${completed} / ${tasks.length}</span></summary>
-        ${tasks.length ? `<progress value="${completed}" max="${tasks.length}" aria-label="已完成 ${completed} 件，共 ${tasks.length} 件"></progress>` : ''}
+        <summary><strong>${escape(project.title)}</strong><span>已完成 ${completed} / ${activeTasks.length}</span></summary>
+        <div class="project-counts" aria-label="專案內容總覽">${buckets.map(bucket => `<span>${bucket.label} <strong>${bucket.rows.length}</strong></span>`).join('')}</div>
+        ${project.notes ? `<p class="project-description">${escape(project.notes)}</p>` : ''}
+        ${activeTasks.length ? `<progress value="${completed}" max="${activeTasks.length}" aria-label="已完成 ${completed} 件，共 ${activeTasks.length} 件"></progress>` : ''}
         ${next ? `<div class="project-next">
           <h3>下一個任務</h3>
           <button class="entry-main" data-action="edit" data-id="${next.id}">
@@ -618,12 +705,10 @@ function projectsView() {
           </button>
         </div>` : ''}
         ${projectTimeline(project.id, activeTasks)}
-        ${entryList(activeTasks, '目前沒有使用中的子任務。', true, byTaskPriority)}
-        ${notes.length ? `<h3>專案筆記</h3>${entryList(notes, '')}` : ''}
-        ${tasks.some(task => task.archived) ? `<details id="project-archived-${project.id}" class="project-archived"><summary>已封存的子任務</summary>
-          ${entryList(tasks.filter(task => task.archived), '')}</details>` : ''}
+        ${buckets.map(bucket => `<section class="project-bucket" data-project-bucket="${bucket.key}"><h3>${bucket.label} <span>${bucket.rows.length}</span></h3>${entryList(bucket.rows, '目前沒有' + bucket.label + '。', bucket.key === 'pending', bucket.key === 'pending' ? byTaskPriority : byTime)}</section>`).join('')}
         <div class="toolbar project-actions">
           <button class="quiet selected" data-action="new-subtask" data-id="${project.id}">＋ 新增子任務</button>
+          <button class="quiet" data-action="new-project-note" data-id="${project.id}">＋ 新增專案筆記</button>
           <button class="quiet" data-action="edit" data-id="${project.id}">編輯專案</button>
         </div>
       </details>`;
@@ -636,7 +721,7 @@ function weekView() {
   const items = state.items.filter(item => !item.archived);
   return `<div class="toolbar timeline">
     <button class="quiet" data-action="prior-week" aria-label="上一週">‹</button><strong>${shortDate(start)} – ${shortDate(days[6])}</strong>
-    <button class="quiet" data-action="next-week" aria-label="下一週">›</button><button class="quiet" data-action="this-week">回本週</button>
+    <button class="quiet" data-action="next-week" aria-label="下一週">›</button><button class="quiet" data-action="this-week">回本週</button><button class="quiet" type="button" data-product="review">每日／每週回顧</button>
   </div><div class="week">${days.map(day => `<section class="day ${day === state.day ? 'is-today' : ''}">
     <header><h2>${weekday(day)} <span>${shortDate(day)}</span></h2><button class="quiet" data-action="new-day" data-day="${day}" aria-label="新增 ${shortDate(day)} 的行程">＋</button></header>
     ${calendarDayEntries(items, day)}
@@ -765,7 +850,10 @@ function routineGoals(rules, { history = false, onlyQuota = false } = {}) {
       </details>` : ''}
     </article>`;
   });
-  return cards.length ? `<section class="panel spaced"><h2>本週日常目標 <span>週日到週六</span></h2>${cards.join('')}</section>` : '';
+  if (!cards.length) return '';
+  const content = `<div class="routine-goal-list">${cards.join('')}</div>`;
+  return onlyQuota ? `<details id="home-goals" class="panel home-fold" data-home-fold ${homePanelOpen('home-goals')}><summary><h2>本週日常目標 <span>週日到週六</span></h2></summary><div class="home-fold-body">${content}</div></details>`
+    : `<section class="panel spaced"><h2>本週日常目標 <span>週日到週六</span></h2>${content}</section>`;
 }
 
 let healthRows = null;
@@ -956,7 +1044,7 @@ function notesResults() {
 }
 
 function notesView() {
-  return `<div class="toolbar notes-toolbar">
+  return `<div class="toolbar notes-toolbar"><button type="button" class="quiet" data-product="review">每日／每週回顧</button>
     <button class="quiet selected" data-action="new-journal">＋ 新增日誌</button>
     <button class="quiet" data-action="new-note">＋ 新增筆記</button>
     <input id="notes-search" type="search" value="${escape(notesQuery)}" aria-label="搜尋日誌與筆記" placeholder="搜尋標題與內容">
@@ -970,11 +1058,13 @@ function meetingsView() {
   const filters = [['', '全部'], ...Object.entries(meetingKinds).map(([id, kind]) => [id, kind.label])];
   return `<div class="toolbar" role="group" aria-label="篩選紀錄類別">${filters.map(([id, label]) =>
     `<button class="quiet ${meetingFilter === id ? 'selected' : ''}" data-action="meeting-filter" data-kind="${id}" aria-pressed="${meetingFilter === id}">${label}</button>`).join('')}</div>
-    <div class="toolbar"><button class="quiet selected" data-action="new-meeting">＋ 新增會議紀錄</button></div>
+    <div class="toolbar">${Object.entries(meetingKinds).map(([k,v])=>`<button class="quiet" type="button" data-action="new-meeting" data-kind="${k}">＋ 新增${v.label}紀錄</button>`).join('')}</div>
     <section class="panel spaced">${entryList(entries, '尚未新增會議紀錄。', false, (a, b) => byTime(b, a))}</section>`;
 }
 
 let aiStatusMessage = '';
+let pushFeedback = '', subscribing = false;
+function pushProgress(text) { pushFeedback = text; const el = $('#push-feedback'); if (el) el.textContent = text; }
 function alertView() {
   const settings = state.settings;
   const pushText = state.pushDevice === device ? '這台是主要接收裝置。' :
@@ -985,22 +1075,31 @@ function alertView() {
         <label>每日摘要<input name="daily" type="time" value="${settings.daily}"></label>
         <label>未完成事項<input name="review" type="time" value="${settings.review}"></label>
         <label>週日行程與未來規劃<input name="weekly" type="time" value="${settings.weekly}"></label>
-        <p class="muted">將時間清空即可停用該類提醒。</p><button class="primary">儲存提醒</button>
+        <p class="muted">將時間清空即可停用該類提醒。</p><p id="settings-draft-status" class="muted" role="status"></p><button class="primary">儲存提醒</button>
+        <button type="button" class="quiet" data-action="settings-reset">載入已儲存設定</button>
       </form>
     </section>
     <section class="panel spaced"><h2>系統推播</h2><p class="muted">${state.pushKey ? pushText : '這個服務尚未啟用背景推播。提醒會顯示在下方紀錄。'}</p>
-      <div class="toolbar"><button class="quiet" data-action="subscribe" ${state.pushKey ? '' : 'disabled'}>用這台接收</button>
-      <button class="quiet" data-action="push-test" ${state.pushDevice === device ? '' : 'disabled'}>測試推播</button></div>
+      ${notificationPanel(pushFeedback)}
+      ${window.JournalAndroid ? '<p class="muted">Android App 使用原生提醒，不需要建立瀏覽器推播訂閱。</p>' : ''}
+      <div class="toolbar"><button class="quiet" data-action="subscribe" ${subscribing || (!state.pushKey && !window.JournalAndroid) ? 'disabled' : ''}>${subscribing ? '設定中…' : window.JournalAndroid ? '開啟 Android 提醒' : '用這台接收'}</button>
+      <button class="quiet" data-action="push-test" ${state.pushDevice === device || window.JournalAndroid ? '' : 'disabled'}>${window.JournalAndroid ? '測試提醒' : '測試推播'}</button></div>
     </section>
   </div>
-  <section class="panel spaced"><h2>本地 AI</h2>
+  ${runtimePanel()}<section class="panel spaced"><h2>本地 AI 連線檢查</h2>
     <p class="muted">${state.localAI ? '已設定模型 ' + escape(state.aiModel || '') : '尚未啟用，請先設定 Ollama 模型。'}</p>
     <button class="quiet" data-action="ai-status">測試 AI 連線</button>
     <p id="ai-status-result" role="status">${escape(aiStatusMessage)}</p>
   </section>
   <section class="panel spaced"><h2>提醒紀錄</h2>
-    ${state.notices.length ? `<ul class="entries">${state.notices.map(notice => `<li class="notice"><strong>${escape(notice.title)}</strong><small>${escape(notice.body)}</small></li>`).join('')}</ul>` : empty('目前沒有到時間的提醒。')}
-  </section>`;
+    ${state.notices.length ? `<ul class="entries">${state.notices.map(notice => `<li class="notice"><strong>${escape(notice.title)}</strong><small>${escape(notice.body)}</small>
+      <small>${escape(deliveryState(notice.delivery))}
+      ${notice.delivery?.attempts ? ' · 已嘗試 ' + notice.delivery.attempts + ' 次' : ''}</small>
+      ${notice.delivery?.error ? `<small>${escape(notice.delivery.error)}</small>` : ''}
+      ${notice.createdAt ? `<small>建立時間：${escape(new Date(notice.createdAt).toLocaleString('zh-TW',{hour12:false}))}</small>` : ''}
+      ${['queued','waiting'].includes(notice.delivery?.status) && notice.delivery.nextAt ? `<small>下次重試：${escape(new Date(notice.delivery.nextAt).toLocaleString('zh-TW',{hour12:false}))}</small>` : ''}
+      ${['failed', 'waiting', 'queued'].includes(notice.delivery?.status) ? `<button class="quiet" data-action="retry-notice" data-notice="${escape(notice.id)}">重新發送</button>` : ''}</li>`).join('')}</ul>` : empty('目前沒有到時間的提醒。')}
+  </section>${productPanel(state)}${androidPanel()}${offlinePanel()}${backupPanel()}`;
 }
 
 const recurringEditor = $('#recurring-editor');
@@ -1125,6 +1224,7 @@ async function moveToTrash(record, category, dialog, errorBox) {
   dialog.dataset.deleting = '';
   try {
     await request('trash', { id: record.id, version: record.version, category, deleted: true });
+    if (dialog === editor) entryDraft.clear();
     dialog.close();
     $('#message').textContent = '已移到垃圾桶，可以在捕捉箱復原。';
     await refreshAfterWrite();
@@ -1150,22 +1250,40 @@ function render(resetTimelineId) {
     else link.removeAttribute('aria-current');
   });
   $('#date-label').textContent = dateLabel(state.day);
+  $('#home-settings-open').hidden = compact || tab !== 'today';
   $('#page-title').textContent = titles[tab];
-  $('#voice-add').hidden = compact || !['today', 'inbox', 'notes'].includes(tab);
-  $('#add').hidden = ['health', 'meetings'].includes(tab);
+  $('#voice-add').hidden = compact || !['today', 'inbox', 'notes', 'finance','projects','calendar','week','routines'].includes(tab);
+  $('#add').hidden = ['health', 'meetings', 'tasks', 'glossary', 'finance'].includes(tab);
   const view = $('#view');
+  const compactScroll = compact ? view.scrollTop : 0;
   const expanded = [...view.querySelectorAll('details[id][open]')].map(section => section.id);
   const timelineScroll = new Map([...view.querySelectorAll('.project-timeline[open] .timeline-track')]
     .map(track => [track.parentElement.id, track.scrollLeft]));
   view.innerHTML = { today: todayView, inbox: inboxView, projects: projectsView, week: weekView, future: futureView,
-    alerts: alertView, routines: routinesView, notes: notesView, meetings: meetingsView, health: healthView }[tab]();
+    calendar: () => calendarUI.view(), finance: financeView, alerts: alertView, routines: routinesView, notes: notesView, meetings: meetingsView,
+    tasks: () => '<div id="task-list"><p class="muted">正在載入任務…</p></div>', health: healthView, glossary: glossaryView }[tab]();
+  if (tab === 'glossary') void glossaryUI.load();
+  if (tab === 'finance') void financeUI.load();
+  if (tab === 'tasks') void taskUI.load();
+  if (['alerts', 'tasks'].includes(tab)) void statusUI.refresh();
+  if(tab==='alerts')void backupUI.updateStatus();
   if (tab === 'health' && healthRows === null && !healthLoading) void loadHealth();
   const settingsForm = view.querySelector('#settings');
-  if (settingsForm) addNumericFields(settingsForm);
+  if (settingsForm) {
+    addNumericFields(settingsForm);
+    settingsForm.dataset.version = settingsDraft?.version ?? state.settingsVersion;
+    if (settingsDraft) {
+      for (const [name, value] of Object.entries(settingsDraft.values || settingsDraft)) {
+        if (settingsForm.elements[name]) settingsForm.elements[name].value = value;
+      }
+      $('#settings-draft-status').textContent = '已恢復此裝置尚未儲存的提醒設定。';
+    }
+  }
   for (const id of expanded) {
     const section = document.getElementById(id);
     if (section) section.open = true;
   }
+  if (compact) view.scrollTop = compactScroll;
   for (const [id, left] of timelineScroll) {
     if (id === resetTimelineId) continue;
     const track = document.getElementById(id)?.querySelector('.timeline-track');
@@ -1224,6 +1342,7 @@ function syncFields() {
   fields.parentId.disabled = !['T', 'N'].includes(fields.type.value);
   if (fields.parentId.disabled) fields.parentId.value = '';
   syncNumericFields(form);
+  renderEditorProjectItems();
 }
 form.onchange = syncFields;
 quickTypes.onclick = event => {
@@ -1238,7 +1357,55 @@ quickSchedule.onclick = event => {
   form.elements.date.value = shift(state.day, Number(button.dataset.offset));
   form.elements.date.dispatchEvent(new Event('change', { bubbles: true }));
 };
-function openEditor(item, initial = {}, { quick = false } = {}) {
+const entryDraft = protectDraft({
+  form, dialog: editor, namespace: 'entry', status: $('#entry-draft-status'),
+  read: () => ({ ...draft, ...Object.fromEntries([...form.elements].filter(field => field.name).map(field =>
+    [field.name, field.type === 'checkbox' ? field.checked : field.value])) }),
+  apply: saved => {
+    draft = saved;
+    for (const field of form.elements) {
+      if (!field.name) continue;
+      if (field.type === 'checkbox') field.checked = Boolean(saved[field.name]);
+      else field.value = saved[field.name] ?? '';
+    }
+    syncFields();
+  }
+});
+function renderEditorProjectItems() {
+  const box = $('#entry-project-items');
+  const project = form.elements.type.value === 'P'
+    ? state.items.find(item => item.id === draft?.id && item.type === 'P')
+    : state.items.find(item => item.id === form.elements.parentId.value && item.type === 'P');
+  box.hidden = !project;
+  if (!project) { box.innerHTML = ''; return; }
+  if (form.elements.type.value !== 'P') {
+    box.innerHTML = `<button type="button" class="quiet" data-related-id="${project.id}">← 返回專案：${escape(project.title)}</button>`;
+    return;
+  }
+  const buckets = projectBuckets(project.id);
+  const group = ({ key, label, rows }) => {
+    return `<section class="project-bucket" data-project-bucket="${key}"><h4>${label} <span>${rows.length}</span></h4>${rows.length ? `<ul>${rows.map(item => `<li>
+      <button type="button" class="project-child" data-related-id="${item.id}">
+        <strong>${escape(item.title)}</strong><small>${escape([item.type === 'T' ? statuses[item.status] : '筆記', item.archived ? '已封存' : '', item.date ? '排程 ' + item.date : '', item.dueDate ? deadlineLabel(item) : ''].filter(Boolean).join(' · '))}</small>
+      </button></li>`).join('')}</ul>` : `<p class="empty">尚無${label}</p>`}</section>`;
+  };
+  box.innerHTML = `<h3>專案內容總覽 <span>${buckets.reduce((sum, bucket) => sum + bucket.rows.length, 0)}</span></h3><p class="muted">點選項目可編輯；已封存的事項也會列出。</p>
+    ${buckets.map(group).join('')}
+    <div class="toolbar"><button type="button" class="quiet" data-related-new="T" data-project-id="${project.id}">＋ 子任務</button><button type="button" class="quiet" data-related-new="N" data-project-id="${project.id}">＋ 專案筆記</button></div>`;
+}
+$('#entry-project-items').onclick = event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  entryDraft.persist();
+  if (button.dataset.relatedId) {
+    const item = state.items.find(item => item.id === button.dataset.relatedId);
+    if (item) openEditor(item);
+  } else if (['T', 'N'].includes(button.dataset.relatedNew)) {
+    openEditor(null, { type: button.dataset.relatedNew, parentId: button.dataset.projectId });
+  }
+  editor.scrollTop = 0;
+};
+function openEditor(item, initial = {}, { quick = false, restoreDraft = true } = {}) {
   syncNumericFields(form, true);
   resetPolish();
   journalReviewRequest++;
@@ -1270,11 +1437,26 @@ function openEditor(item, initial = {}, { quick = false } = {}) {
   deleteEntry.hidden = !item;
   $('#archive').textContent = draft.archived ? '解除封存' : '封存';
   $('#editor-error').textContent = '';
+  const source = state.items.find(record => record.id === draft.sourceMeetingId && record.type === 'A');
+  $('#entry-meeting-source').hidden = !draft.sourceMeetingId;
+  $('#entry-meeting-source').disabled = !source;
+  $('#entry-meeting-source').textContent = source ? '開啟來源紀錄 · ' + source.title : '來源紀錄已移至垃圾桶或刪除';
+  $('#entry-save-copy').hidden = $('#entry-load-latest').hidden = true;
+  entryDraft.begin(item?.id || 'new', { restore: restoreDraft });
   if (!editor.open) editor.showModal();
   form.elements.title.focus();
 }
 
-async function save(data) {
+const undoUI = wireUndo({ restore: async action => {
+  const latest = await request('state');
+  const current = latest.items.find(item => item.id === action.id);
+  if (!current || current.version !== action.version) throw new Error('這筆內容後來已被修改或移除，請重新開啟核對；沒有覆蓋目前資料。');
+  const patch = { ...action.patch };
+  if (patch.focus && latest.items.some(item => item.id !== current.id && item.focus && item.date === latest.day)) patch.focus = false;
+  return save({ ...current, ...patch }, { recordUndo: false });
+} });
+async function save(data, { recordUndo = true } = {}) {
+  const previous = state.items.find(item => item.id === data.id);
   const item = await request('item', data);
   revision++;
   state.items = state.items.filter(existing => existing.id !== item.id).concat(item);
@@ -1285,6 +1467,12 @@ async function save(data) {
     }
   }
   render();
+  if (recordUndo) {
+    const change = undoableChange(previous, item);
+    if (change) undoUI.show(change);
+    else undoUI.invalidate(item.id);
+  }
+  return item;
 }
 
 const batchEditor = $('#batch-editor');
@@ -1504,6 +1692,7 @@ form.onsubmit = async event => {
   $('#editor-error').textContent = '';
   try {
     await save(data);
+    entryDraft.clear();
     if (voiceDrafts && voiceDrafts.index + 1 < voiceDrafts.entries.length) {
       voiceDrafts.index++;
       showVoiceDraft();
@@ -1521,14 +1710,35 @@ form.onsubmit = async event => {
     }
   } catch (error) {
     $('#editor-error').textContent = error.message;
+    if (error.status === 409) {
+      entryDraft.persist();
+      $('#entry-save-copy').hidden = $('#entry-load-latest').hidden = false;
+    }
   } finally {
     savingEntry = false;
     buttons.forEach(button => { button.disabled = false; });
   }
 };
+$('#entry-save-copy').onclick = () => {
+  draft = { ...draft, id: uuid(), version: 0, focus: false };
+  form.elements.focus.checked = false;
+  form.requestSubmit();
+};
+$('#entry-load-latest').onclick = async () => {
+  entryDraft.persist();
+  try {
+    const latest = await request('state');
+    const item = latest.items.find(item => item.id === draft.id);
+    if (!item) throw new Error('這筆資料已刪除，可將草稿另存新筆。');
+    if (!confirm('載入最新版本後，此次修改仍保存在此裝置的草稿。繼續？')) return;
+    state = latest;
+    openEditor(item, {}, { restoreDraft: false });
+  } catch (error) { $('#editor-error').textContent = error.message; }
+};
 $('#archive').onclick = async () => {
   try {
     await save({ ...draft, archived: !draft.archived });
+    entryDraft.clear();
     $('#editor').close();
   } catch (error) {
     $('#editor-error').textContent = error.message;
@@ -1651,6 +1861,12 @@ function showVoiceProofread(transcript, issues, unmatched) {
       voiceText.focus();
     };
     item.append(action);
+    if (suggestion && quote.length <= 80 && suggestion.length <= 120 && quote !== suggestion) {
+      const remember = document.createElement('button');
+      remember.type = 'button'; remember.className = 'quiet'; remember.textContent = '套用並記住詞彙';
+      remember.onclick = () => glossaryUI.openCorrection({ heard: quote, correct: suggestion, onSaved: () => action.click() });
+      item.append(remember);
+    }
     voiceProofreadIssues.append(item);
   }
   voiceProofreadText.append(transcript.slice(cursor));
@@ -1727,6 +1943,7 @@ editor.addEventListener('close', () => {
 });
 
 $('#voice-add').onclick = () => {
+  if(location.hash==='#finance'){void financeUI.open('voice');return;}
   const language = voiceLanguage.value;
   voiceForm.reset();
   voiceLanguage.value = language;
@@ -1826,7 +2043,8 @@ function classifyVoiceText(text) {
 voiceForm.onsubmit = async event => {
   event.preventDefault();
   const transcript = voiceText.value.trim();
-  if (voiceSubmit.disabled || voiceInput.listening()) return;
+  if (voiceSubmit.disabled) return;
+  if(voiceInput.listening()){voiceInput.stop(false,()=>voiceForm.requestSubmit());return;}
   if (!transcript) {
     voiceError.textContent = '請先說出或輸入想新增的內容。';
     return;
@@ -1841,44 +2059,16 @@ voiceForm.onsubmit = async event => {
     voiceTerms.focus();
     return;
   }
-  const activeText = correctVoiceTerms(revised.text, terms);
+  for (const term of applicableTerms(revised.text, state.glossary || [])) {
+    for (const heard of terms.keys()) if (termKey(heard) === termKey(term.heard)) terms.delete(heard);
+    terms.set(term.heard, term.correct);
+  }
+  const activeText = correctVoiceTerms(transcript, terms);
   if (!activeText) {
     voiceError.textContent = '這次語音的項目已取消。可以修改文字或繼續說。';
     return;
   }
-  const goals = voiceRoutineGoals(activeText);
-  if (goals.length && goals.length <= 10) {
-    voiceEditor.close();
-    previewVoiceRoutines(goals);
-    return;
-  }
-  if (/(?:新增|建立|設定).{0,12}日常/u.test(activeText)) {
-    voiceError.textContent = '請說出每個日常的名稱和頻率，例如「新增日常，每日飲水 2000 cc」或「讀英文每週五天」。';
-    return;
-  }
-  setVoiceBusy(true);
-  voiceError.textContent = '正在分類…';
-  try {
-    let entries = [{ ...classifyVoiceText(activeText), notes: activeText }];
-    let hint = state.localAI ? '' : '已用關鍵字初步分類，請確認分類與日期。';
-    if (state.localAI) {
-      try {
-        const result = await request('local-ai', { mode: 'voice', text: activeText, multiple: true });
-        entries = result.entries || [result];
-      } catch {
-        hint = '本地 AI 暫時無法使用，已用關鍵字初步分類。';
-      }
-    }
-    voiceEditor.close();
-    const correctionHint = activeText !== revised.text ? '已校正術語，可展開辨識原文核對。' : '';
-    voiceDrafts = {
-      entries, index: 0, transcript, corrected: activeText !== revised.text ? activeText : '',
-      hint: (revised.changed ? '已略過取消的項目。' : '') + correctionHint + hint
-    };
-    showVoiceDraft();
-  } finally {
-    setVoiceBusy(false);
-  }
+  voiceEditor.close();quickUI.open(activeText,transcript);
 };
 $('#close').onclick = () => editor.close();
 editor.addEventListener('cancel', event => {
@@ -1886,21 +2076,87 @@ editor.addEventListener('cancel', event => {
 });
 
 async function subscribe() {
-  if (!registration || !window.Notification || !window.PushManager) throw new Error('這個裝置需要用 HTTPS 開啟。iPhone 請先將 App 加入主畫面。');
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error('通知尚未允許，請查看裝置的通知設定。');
-  const worker = await registration;
-  if (!worker) throw new Error('無法啟動推播服務');
-  const ready = await navigator.serviceWorker.ready;
-  const key = state.pushKey.replace(/-/g, '+').replace(/_/g, '/');
-  const applicationServerKey = Uint8Array.from(atob(key.padEnd(Math.ceil(key.length / 4) * 4, '=')), char => char.charCodeAt(0));
-  const subscription = await ready.pushManager.getSubscription() ??
-    await ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
-  await request('push', { device, subscription: subscription.toJSON() });
-  await refresh();
+  if (subscribing) return;
+  subscribing = true;
+  const button = $('#view [data-action="subscribe"]');
+  if (button) { button.disabled = true; button.textContent = '設定中…'; }
+  const wait = async (promise, milliseconds, message) => {
+    let timer;
+    try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), milliseconds); })]); }
+    finally { clearTimeout(timer); }
+  };
+  try {
+    if (window.JournalAndroid) {
+      pushProgress('正在要求 Android 啟用通知，請查看系統權限視窗…');
+      window.JournalAndroid.enable();
+      pushProgress('已提出啟用要求。若系統詢問，請允許通知；下方 Android 狀態會回報實際權限，並非代表已收到提醒。');
+      return;
+    }
+    if (!isSecureContext) throw new Error('請以 HTTPS 或電腦本機 localhost 開啟；目前網址不允許背景推播。');
+    if (!window.Notification || !window.PushManager || !registration) throw new Error('這個瀏覽器不支援網頁推播。Android App 請改用原生通知，或在支援推播的 Chrome 中開啟 HTTPS 網址。');
+    if (Notification.permission === 'denied') throw new Error('通知已被封鎖。請到瀏覽器的網站通知設定允許後，再按「用這台接收」。');
+    pushProgress('正在申請通知權限，請查看網址列旁的權限詢問視窗…');
+    const permission = Notification.permission === 'granted' ? 'granted' : await wait(Notification.requestPermission(), 30000, '尚未收到權限回應，請檢查瀏覽器是否顯示通知詢問視窗，再重試。');
+    if (permission !== 'granted') throw new Error('通知尚未允許，請在瀏覽器的網站通知設定開啟。');
+    pushProgress('通知已允許，正在啟動背景服務…');
+    const worker = await wait(registration, 10000, '背景服務註冊逾時，請重新整理後再試。');
+    if (!worker) throw new Error('背景服務啟動失敗，請重新整理頁面並確認使用 HTTPS。');
+    const ready = await wait(navigator.serviceWorker.ready, 10000, '背景服務尚未就緒，請重新整理後再試。');
+    const key = state.pushKey.replace(/-/g, '+').replace(/_/g, '/');
+    const applicationServerKey = Uint8Array.from(atob(key.padEnd(Math.ceil(key.length / 4) * 4, '=')), char => char.charCodeAt(0));
+    pushProgress('正在向推播服務建立此裝置的訂閱…');
+    const subscription = await wait(ready.pushManager.getSubscription().then(existing => existing || ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })), 20000, '推播訂閱逾時。請檢查網路能否連到瀏覽器的推播服務後重試。');
+    pushProgress('正在把接收裝置儲存到筆記服務…');
+    await wait(request('push', { device, subscription: subscription.toJSON() }), 10000, '儲存接收裝置逾時，請檢查服務電腦連線後再試。');
+    pushProgress('這台已設為主要接收裝置。可按「測試推播」，確認裝置是否真的出現通知。');
+    await refresh();
+  } catch (error) {
+    const message = error.name === 'NotAllowedError' ? '瀏覽器拒絕建立通知訂閱，請檢查網站通知權限與系統通知設定。' : error.message;
+    pushProgress('設定失敗：' + message);
+    throw new Error(message);
+  } finally {
+    subscribing = false;
+    const current = $('#view [data-action="subscribe"]');
+    if (current) { current.disabled = !state.pushKey && !window.JournalAndroid; current.textContent = window.JournalAndroid ? '開啟 Android 提醒' : '用這台接收'; }
+    void statusUI.notification();
+  }
 }
 
-const openMeeting = createMeetingEditor({ request, uuid, today: () => state.day, model: () => state.aiModel, refresh: refreshAfterWrite });
+const openMeeting = createMeetingEditor({
+  glossaryUpdated: result => { state.glossary = result.terms; state.glossaryVersion = result.version; revision++; },
+  glossary: () => state.glossary || [], rememberTerm: options => glossaryUI.openCorrection(options),
+  request, uuid, today: () => state.day, refresh: refreshAfterWrite,
+  projects: () => state.items.filter(item => item.type === 'P' && !item.archived),
+  tasks: () => state.items.filter(item => item.type === 'T'),
+  numericFields: addNumericFields, applyNumericFields,
+  tasksCreated: result => {
+    revision++;
+    const updated = [result.meeting, ...result.tasks];
+    state.items = state.items.filter(item => !updated.some(record => record.id === item.id)).concat(updated);
+    render();
+  },
+  openTask: id => { const item = state.items.find(item => item.id === id); if (item) openEditor(item); }
+});
+$('#entry-meeting-source').onclick = async () => {
+  const id = draft.sourceMeetingId;
+  if (!id) return;
+  entryDraft.persist();
+  editor.close();
+  try { await openMeeting(id); } catch (error) { showError(error); }
+};
+const statusUI = wireStatus({state: () => state, request, device});
+wireSearch({ getState: () => state, showError, openItem: async id => {
+  let item = state.items.find(item => item.id === id);
+  if (!item) { await refresh(); item = state.items.find(item => item.id === id); }
+  if (!item) throw new Error('這筆內容已移除或尚未同步，請重新搜尋。');
+  if (item.type === 'A') { await openMeeting(item.id); return; }
+  if (item.type === 'P' && !item.archived && !compact) {
+    location.hash = 'projects'; render();
+    const project = document.getElementById('project-' + item.id);
+    project.open = true; project.scrollIntoView({ block: 'start' });
+  } else openEditor(item);
+} });
+const taskUI = wireTaskCenter({ request, openResult: job => openMeeting(undefined, job.input.record.meetingKind, job) });
 $('#view').onclick = async event => {
   const button = event.target.closest('[data-action]');
   if (!button || !state) return;
@@ -1917,8 +2173,19 @@ $('#view').onclick = async event => {
   $('#message').textContent = '';
   try {
     switch (action) {
+      case 'customize-home': homeLayout.open(); break;
+      case 'retry-notice':
+        await request('notice-retry', { id: button.dataset.notice });
+        await refreshAfterWrite();
+        break;
+      case 'settings-reset':
+        if (settingsDraft && !confirm('捨棄提醒設定草稿，載入目前已儲存的設定？')) break;
+        settingsDraft = null;
+        settingsStore.remove('current');
+        render();
+        break;
       case 'edit': if (item?.type === 'A') await openMeeting(item.id); else openEditor(item); break;
-      case 'new-meeting': await openMeeting(undefined, meetingFilter || 'meeting'); break;
+      case 'new-meeting': await openMeeting(undefined, button.dataset.kind || meetingFilter || 'meeting'); break;
       case 'meeting-filter':
         meetingFilter = button.dataset.kind;
         render();
@@ -1960,6 +2227,9 @@ $('#view').onclick = async event => {
       case 'new-project': openEditor(null, { type: 'P' }); break;
       case 'new-subtask':
         if (item) openEditor(null, { type: 'T', parentId: item.id });
+        break;
+      case 'new-project-note':
+        if (item?.type === 'P') openEditor(null, { type: 'N', parentId: item.id });
         break;
       case 'schedule':
         if (item) {
@@ -2043,11 +2313,26 @@ $('#view').onclick = async event => {
         }
         break;
       }
-      case 'subscribe': await subscribe(); break;
-      case 'push-test':
-        await request('push-test', { device });
-        $('#message').textContent = '已送出測試推播。';
+      case 'subscribe':
+        try { await subscribe(); } finally { void statusUI.notification(); }
         break;
+      case 'push-test': {
+        button.disabled = true;
+        try {
+          if (window.JournalAndroid) {
+            if (!window.JournalAndroid.testNotification) throw new Error('請更新 Android App，才能發送原生測試提醒。');
+            window.JournalAndroid.testNotification();
+            pushProgress('已要求 Android 顯示測試提醒，請核對通知列；若沒有出現，請檢查通知權限與到點提醒管道。');
+            break;
+          }
+          pushProgress('正在送出測試推播…');
+          const result = await request('push-test', { device });
+          $('#message').textContent = result.message;
+          pushProgress(result.message);
+        } catch (error) { pushProgress('測試失敗：'+error.message); throw error; }
+        finally { await refresh(); void statusUI.refresh(); button.disabled = false; }
+        break;
+      }
     }
   } catch (error) {
     showError(error);
@@ -2058,7 +2343,10 @@ $('#view').onsubmit = async event => {
   event.preventDefault();
   if (!applyNumericFields(event.target)) return;
   try {
-    state.settings = await request('settings', Object.fromEntries(new FormData(event.target)));
+    state.settings = await request('settings', { ...Object.fromEntries(new FormData(event.target)), version: Number(event.target.dataset.version) });
+    state.settingsVersion = Number(event.target.dataset.version) + 1;
+    settingsDraft = null;
+    settingsStore.remove('current');
     revision++;
     $('#message').textContent = '已儲存提醒時間。';
     render();
@@ -2067,6 +2355,14 @@ $('#view').onsubmit = async event => {
   }
 };
 $('#view').addEventListener('input', event => {
+  if (event.target.closest('#settings')) {
+    const settings = event.target.closest('form');
+    settingsDraft = { values: Object.fromEntries(new FormData(settings)), version: Number(settings.dataset.version) };
+    try {
+      settingsStore.write('current', settingsDraft);
+      $('#settings-draft-status').textContent = '設定尚未儲存，草稿已保存在此裝置。';
+    } catch { $('#settings-draft-status').textContent = '草稿無法保存，請儲存提醒設定。'; }
+  }
   if (event.target.id !== 'notes-search') return;
   notesQuery = event.target.value;
   $('#notes-results').innerHTML = notesResults();
@@ -2079,6 +2375,75 @@ addEventListener('hashchange', () => {
 addEventListener('focus', () => {
   void refresh();
   if (state && location.hash === '#health') void loadHealth();
+});
+const backupUI = wireBackups({ request, restored: async () => {
+  settingsDraft = null;
+  settingsStore.remove('current');
+  healthRows = null;
+  await refreshAfterWrite();
+} });
+const productUI=wireProductivity({request,state:()=>state,finance:()=>financeCache,refresh:refreshAfterWrite,save,uuid});
+const quickUI=wireQuickCapture({request,state:()=>state,uuid,refresh:refreshAfterWrite,wireSpeech:(container,field,dialog,done)=>wireVoiceInput(container,field,dialog,' ',done,voiceLanguage),editSource:source=>{voiceInput.reset();voiceText.value=source;voiceError.textContent='';voiceEditor.showModal();voiceText.focus();}});
+const restoreQuick=document.createElement('button');restoreQuick.type='button';restoreQuick.className='quiet';restoreQuick.textContent='恢復快速新增預覽草稿';restoreQuick.onclick=()=>{if(quickUI.restore())voiceEditor.close();else voiceError.textContent='沒有可恢復的快速新增預覽。';};voiceForm.querySelector('.dialog-head').insertAdjacentElement('afterend',restoreQuick);
+const glossaryUI = wireGlossary({ request, updated: result => {
+  if (!state) return;
+  state.glossary = result.terms; state.glossaryVersion = result.version; revision++;
+} });
+$('#voice-shared-glossary').onclick = () => glossaryUI.openCorrection();
+const financeUI = wireFinance({request,today:()=>state.day,uuid,changed:async result=>{
+  financeCache=result.data;financeCacheVersion=result.version;
+  state.financeVersion=result.version;state.financeSummary=result.summary;revision++;
+  await refreshAfterWrite();
+}});
+const calendarUI = wireCalendar({state:()=>state,request,render,edit:openEditor,save,finance:()=>financeCache});
+const androidUI = wireAndroid({state:()=>state,open:openEditor,create:()=>openEditor(null,{type:'T',date:state.day})});
+wireOffline(refreshAfterWrite);
+const moreIcons = {
+  inbox:'<path d="M4 4h16v16H4zM4 13h5l2 3h2l2-3h5"/>',
+  projects:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M17 10V7h-7M7 10v7h7"/>',
+  week:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/>',
+  routines:'<path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 2M5 16a8 8 0 0 0 13 2"/>',
+  notes:'<path d="M5 3h11l3 3v15H5zM8 10h8m-8 4h8m-8 4h5"/>',
+  meetings:'<path d="M4 4h16v13H9l-5 4zM8 8h8m-8 4h5"/>',
+  health:'<path d="M20 5c-3-3-6-1-8 1-2-2-5-4-8-1-4 4 1 10 8 15 7-5 12-11 8-15zM3 12h5l2-4 3 8 2-4h6"/>',
+  glossary:'<path d="M3 19 8 5l5 14M5 14h6m5-7h5m-3-3v3m-3 4h7m-6-4c0 6 2 9 6 12m0-12c0 6-2 9-7 12"/>',
+  alerts:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9m4 12h4"/>',
+  tasks:'<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',
+  home:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="15" y="3" width="6" height="12" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/><path d="M15 19h6"/>',
+  guide:'<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 3h.01"/>'
+};
+const moreGroups = [
+  {title:'規劃與日常',subtitle:'讓事情有個去處',tone:'plan',items:[
+    ['inbox','捕捉箱','先記下想法，稍後整理'],['projects','任務與專案','看清任務、筆記與進度'],['week','本週','掌握這週的時間安排'],['routines','日常','打卡習慣，累積每週目標']]},
+  {title:'記錄與回顧',subtitle:'留下值得記住的內容',tone:'record',items:[
+    ['notes','日誌與筆記','記下今天與靈光乍現'],['meetings','會議紀錄','錄音、逐字稿與重點整理'],['health','健康','記錄量測，查看歷史趨勢'],['glossary','共用詞彙表','讓校正過的術語被記住']]},
+  {title:'設定與工具',subtitle:'調整成適合自己的樣子',tone:'tools',items:[
+    ['alerts','提醒與通知','檢查權限、提醒與發送結果'],['tasks','AI 任務中心','查看進度、耗時與執行裝置'],['home','自訂首頁','調整區塊順序與顯示'],['guide','使用教學','跟著提示熟悉各項功能']]}
+];
+function openMore() {
+  if (!state) return;
+  const dialog = $('#mobile-more');
+  dialog.querySelector('nav').innerHTML = moreGroups.map((group,index) => `<section class="more-group" data-tone="${group.tone}"><div class="more-group-heading"><span class="more-group-number">0${index+1}</span><h3>${group.title}</h3><small>${group.subtitle}</small></div><div class="more-card-grid">${group.items.map(([id,title,description]) => {
+    const icon = id === 'glossary' ? '<span class="more-letter-icon">Aㄅ</span>' : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${moreIcons[id]}</svg>`;
+    const content = `<span class="more-icon" aria-hidden="true">${icon}</span><strong>${title}</strong><small>${description}</small>`;
+    return ['home','guide'].includes(id) ? `<button type="button" class="more-card" data-more-tool="${id}">${content}</button>` : `<a class="more-card" href="#${id}" ${location.hash==='#'+id?'aria-current="page"':''}>${content}</a>`;
+  }).join('')}</div></section>`).join('');
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  moreNav.setAttribute('aria-expanded','true');
+  $('#mobile-more-open').setAttribute('aria-expanded','true');
+}
+$('#mobile-more-open').setAttribute('aria-haspopup','dialog');
+$('#mobile-more-open').setAttribute('aria-controls','mobile-more');
+$('#mobile-more-open').onclick=openMore;
+$('#mobile-more-close').onclick=()=>$('#mobile-more').close();
+$('#mobile-more').addEventListener('close',()=>{moreNav.setAttribute('aria-expanded','false');$('#mobile-more-open').setAttribute('aria-expanded','false');});
+$('#mobile-more').addEventListener('click',event=>{
+  if(event.target.closest('a')){$('#mobile-more').close();return;}
+  const button=event.target.closest('[data-more-tool]');if(!button)return;
+  $('#mobile-more').close();
+  if(button.dataset.moreTool==='home')homeLayout.open();
+  if(button.dataset.moreTool==='guide')guideOpen.click();
 });
 setInterval(refresh, 3000);
 await refresh();

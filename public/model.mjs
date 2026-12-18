@@ -113,8 +113,9 @@ export function correctVoiceTerms(text, terms = new Map()) {
     return start + literal + end;
   });
   // Correct untouched text separately so a user's spelling takes precedence.
-  const chunks = text.split(new RegExp('(' + alternatives.join('|') + ')', 'gu'));
-  return chunks.map((chunk, index) => index % 2 ? terms.get(chunk) : builtInCorrection(chunk)).join('');
+  const insensitive = new Map([...terms].map(([heard, correct]) => [heard.toLowerCase(), correct]));
+  const chunks = text.split(new RegExp('(' + alternatives.join('|') + ')', 'giu'));
+  return chunks.map((chunk, index) => index % 2 ? insensitive.get(chunk.toLowerCase()) : builtInCorrection(chunk)).join('');
 }
 
 export function reviseVoiceTranscript(text) {
@@ -175,7 +176,7 @@ export function voiceRoutineGoals(text) {
 export function recurringNotices(rules, marks, now) {
   const day = dayKey(now);
   const birthdays = rules.filter(rule => rule.kind === 'birthday' && rule.start <= day);
-  const routines = recurringOn(rules, day).filter(({ rule }) => rule.kind === 'routine');
+  const routines = [...recurringOn(rules, day).filter(({ rule }) => rule.kind === 'routine'),...rules.filter(rule=>rule.kind==='routine'&&rule.frequency==='quota'&&!rule.paused&&rule.start<=day).flatMap(rule=>(rule.times||[]).map(time=>({rule,day,time,id:`${rule.id}:${day}:${time}`})))];
   const reminders = routines.map(occurrence => ({ ...occurrence, noticeDay: day, noticeTime: occurrence.time }));
   for (const lead of new Set(birthdays.map(rule => rule.lead))) {
     for (const occurrence of recurringOn(birthdays.filter(rule => rule.lead === lead), shift(day, lead))) {

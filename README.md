@@ -1,74 +1,91 @@
 # 子彈筆記 · Personal Bullet Journal
 
-一套可自行架設的個人筆記與任務管理 PWA。把突然想到的事情先放進捕捉箱，再安排成今日任務、專案子任務或未來計畫。手機、電腦與 Windows 桌面小視窗連到同一個服務，共用行程與筆記。會議錄音可由本地 Whisper 轉錄，再交給 Ollama 整理。
+**2.2.0｜個人自架、手機與電腦同步的筆記、任務與本地 AI 工作台**
 
-![子彈筆記的今天頁面，包含今日焦點、行程與待辦](docs/images/dashboard.png)
+將「快速捕捉 → 安排時間 → 執行 → 回顧」串成同一套流程。用口語批次建立專案與子任務，將會議逐字稿轉成可追溯的待辦，在手機、電腦及 Windows 小視窗查看同一份資料。
 
-## 功能
+這是單人自架工具與面試作品集，不是多人 SaaS。基本功能不需要 AI；Ollama 與 Whisper 為選用服務。
 
-| 功能 | 使用方式 |
+![2.2.0 桌面首頁：焦點、行程、任務與自訂區塊](docs/images/dashboard.png)
+
+> 所有展示畫面使用隔離資料庫與自製內容，不含實際使用者的筆記、帳務、健康資料或錄音。
+
+## 功能與流程
+
+| 功能 | 實作內容 |
 | --- | --- |
-| 快速記錄 | 用文字、瀏覽器聽寫或批次貼上新增事項。先預覽並編輯分類、標題、日期和內容，再儲存。 |
-| 任務與專案 | 分開設定開始日期和截止時間。使用今日焦點、逾期清單、專案子任務與橫向時間軸追蹤進度。 |
-| 日曆與日常 | 查看週、月及全年行程，設定週目標、固定日常及生日提醒，查看最近 8 週日常完成率。 |
-| 會議紀錄 | 匯入錄音、使用麥克風，或在支援的桌面瀏覽器擷取會議分頁音訊。查看轉錄進度和 CPU／GPU，依上課、會議或工作進度整理。 |
-| 筆記與健康 | 搜尋日誌及筆記、檢查疑似語音誤聽，手動記錄健康量測並查看趨勢。有相容 Ollama 視覺模型時可辨識體脂機截圖。 |
-| Windows 小視窗 | 從桌面快速查看今天、待辦、本週行程與待整理的捕捉。 |
+| 語音快速新增 | 口語／貼上 → 共用詞彙校正 → 規則解析 → 本地 AI 修飾（選用）→ 精簡預覽 → 勾選提交；最多 30 項，可混合專案、子任務、事件、筆記、日常及生日。 |
+| 任務與專案 | 開始／截止、優先順序、今日焦點、子任務與筆記總覽、橫向時間軸；完成、改期及封存可復原。 |
+| 行事曆與日常 | 週／月／年視圖，週日開週；固定排程、每週目標、生日及達成紀錄。 |
+| 記帳 | 帳戶、收支、轉帳、退款、預算、固定收支、代繳費用；整數分運算與版本核對。 |
+| 會議與上課 | 錄音 → 分段保存／續傳 → Whisper 逐字稿 → 點時間跳播 → AI 摘要 → 勾選待辦轉任務並回連來源。 |
+| 詞彙與回顧 | 共用詞彙、逐字稿校正比對、每日／每週回顧與接續安排。 |
+| 同步與資料保護 | 離線快取及待傳佇列、衝突比較／另存副本、草稿、完整備份校驗與預覽還原。 |
+| 提醒與裝置 | 權限／失敗原因、勿擾、稍後提醒、未查看清單；獨立裝置撤銷、復原碼及 Android 通知列卡片。 |
+| 介面 | A 版暖紙色、深淺模式、手機底部導覽、自訂首頁、全站搜尋與桌面小視窗。 |
 
-## 執行方式
+<table><tr><td width="50%"><img src="docs/images/quick-capture-mobile.png" alt="手機快速新增精簡預覽"></td><td width="50%"><img src="docs/images/meeting-mobile.png" alt="工作進度摘要與範本"></td></tr></table>
 
-需要 **Node.js 24 以上**及瀏覽器。基本筆記、任務、日曆和日常可直接使用。
+## 在本機執行
 
-```powershell
+需要 **Node.js 24 以上**及瀏覽器。不需 AI 模型即可試用基本功能。
+
+```sh
 git clone https://github.com/yantingque/bullet-journal.git
 cd bullet-journal
 npm ci
-.\Start-Journal.cmd
+npm test
 ```
 
-打開 [http://localhost:8776](http://localhost:8776)，輸入啟動視窗顯示的配對碼。Windows 上也可雙擊 `Open-Desktop.cmd` 開啟小視窗。其他平台可在啟動前設定 `JOURNAL_SHOW_KEY=1`，再執行 `npm start`。
+Windows 雙擊 `Start-Journal.cmd`，或在 PowerShell 執行：
 
-| 選用功能 | 所需環境 |
-| --- | --- |
-| AI 分類、修飾與摘要 | 安裝 Ollama 與文字模型，在 `data/ai-model.txt` 填入模型名稱並重啟。也可設定 `JOURNAL_AI_MODEL`。 |
-| 錄音轉逐字稿 | Python 3.11、faster-whisper 及本地語音模型。可使用 CPU，有相容 NVIDIA 驅動和函式庫時也可選 GPU。 |
-| 手機安裝與推播 | 手機可連到服務主機的 HTTPS 網址，並在 App 裡允許推播。 |
+```powershell
+$env:JOURNAL_SHOW_KEY='1'
+npm start
+```
 
-完整設定請看[使用手冊](docs/user-guide.md)。目前採用單人自架模式，服務運行時裝置才能同步。PWA 提供安裝介面，資料同步依賴服務端。
+macOS／Linux：
+
+```sh
+JOURNAL_SHOW_KEY=1 npm start
+```
+
+在 [localhost:8776](http://localhost:8776) 輸入啟動時產生的配對碼。資料自動建立於 `data/`，不在此庫中。Windows 的 `Open-Journal.vbs` 開啟完整版，`Open-Desktop.cmd` 開啟小視窗。手機需連到同一服務的受信任 HTTPS 來源。
+
+Android 原始碼及建置方式見 [android/](android/README.md)。公開庫不附個人 APK 或簽章金鑰；自行建置後可安裝。網頁下載入口需要先放入自行建置的 `public/downloads/journal-android.apk`。
 
 ## 架構
 
 ```mermaid
 flowchart LR
-    B["手機 PWA／瀏覽器／Windows 小視窗"] -->|"同一來源 HTTP API"| S["Node.js 自架服務"]
-    S -->|"持久化與版本檢查"| D[("SQLite")]
-    S -->|"整理與校對"| O["本機 Ollama"]
-    S -->|"錄音檔"| W["Python · faster-whisper"]
-    W -->|"轉錄進度與逐字稿"| S
-    S -->|"Web Push（選用）"| B
+  UI[手機 PWA／Android WebView／桌面] --> Sync[快取、草稿、待傳與版本核對]
+  Sync --> API[Node.js 24 HTTP API]
+  API --> DB[(SQLite)]
+  UI --> Local[(IndexedDB 錄音片段)]
+  Local --> Upload[分段校驗續傳]
+  Upload --> API
+  API --> Audio[本機音檔]
+  API --> Jobs[持久 AI 工作]
+  Jobs --> Whisper[Python／faster-whisper]
+  Jobs --> Ollama[本機 Ollama]
+  API --> Backup[完整備份與還原]
+  API --> Notice[Web Push／Android 排程]
 ```
 
-- **前端**使用原生 JavaScript、CSS、Web App Manifest 與 Service Worker。任務排程及日常統計規則放在共享的 `public/model.mjs`。
-- **服務端**使用 Node.js HTTP 和內建 SQLite。配對後以 HTTP-only cookie 驗證，資料更新比較版本，過期版本回傳 HTTP 409。批次新增任務使用交易提交。
-- **錄音轉錄**由 `transcribe-meeting.py` 執行。自動模式對 30 秒內的音訊用 CPU，較長音訊優先嘗試 GPU。服務逐行送出讀取、載入與辨識進度，畫面可取消轉錄並保留錄音。
-- **AI 整理**把文字交給本機 Ollama。長逐字稿先分段整理再彙整。摘要和逐字稿都可編輯，確認後才存入 SQLite。瀏覽器聽寫可能使用瀏覽器供應商的辨識服務。
+- 原生 JavaScript ES modules、CSS、Service Worker，前後端共享規則。
+- SQLite 樂觀版本核對、交易與操作識別碼，避免舊寫入覆蓋及重送重複新增。
+- AI 只有可靠來源時才顯示百分比；Ollama CPU／GPU 取自模型配置，不是即時使用率。
 
-## 可重現驗證
+詳細分工見[架構與資料流](docs/architecture.md)。
 
-```sh
-npm test
-```
+## 驗證與限制
 
-測試會在系統暫存目錄建立一套獨立資料庫，以兩個登入用戶端檢查配對、同步、版本衝突、日常、提醒、垃圾桶、服務重啟與 PWA 資源。基本測試無需 AI 模型。語音與會議功能另曾以 Chrome、合成錄音和本地模型驗證，詳細範圍見[面試展示指南](docs/interview-demo.md)。
+`npm test` 使用暫存資料庫與隨機配對碼，驗證規則、API、資料版本、批次冪等／回滾、獨立裝置、復原碼、分段錄音與跨服務完整還原，不使用開發者的私人資料或模型。CI 在 Windows 與 Ubuntu 的 Node.js 24 執行。
 
-## 程式位置
+2.2.0 開發驗收另包含 240 組桌面／手機寬度與明暗模式檢查、本地模型文字整理，以及 Android 編譯／單元測試／lint。這些不是所有手機的鎖屏、省電或送達保證，詳見[測試說明](docs/testing.md)。
 
-| 路徑 | 負責內容 |
-| --- | --- |
-| `server.mjs` | HTTP API、登入、持久化、提醒與本地 AI 調用 |
-| `public/app.mjs`、`public/model.mjs` | 主介面與共享業務規則 |
-| `public/meeting.mjs`、`transcribe-meeting.py` | 錄音、進度、轉錄裝置與紀錄整理 |
-| `desktop.mjs`、`Open-Desktop.cmd` | Windows 桌面小視窗 |
-| `tests/journal.test.mjs` | 本機 API 整合測試 |
+初步語音辨識可能使用系統供應商服務；本地 AI 修飾不等於重新訓練 ASR。請核對預覽。Android 提醒與背景同步受系統排程限制；服務關閉時裝置無法取得新同步內容。
 
-[操作手冊](docs/user-guide.md) · [面試展示與技術問答](docs/interview-demo.md)
+公開的是程式、測試與合成畫面。資料庫、錄音、私人備份、配對碼、權杖、模型、服務網址與金鑰均排除，實際保護範圍見[資料與安全邊界](SECURITY.md)。
+
+[操作手冊](docs/user-guide.md) · [面試展示](docs/interview-demo.md) · [更新紀錄](CHANGELOG.md)
