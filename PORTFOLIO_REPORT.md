@@ -1,207 +1,165 @@
 # 子彈筆記｜專案技術報告
 
-> **對應固定來源：公開標籤 [v2.6.0](https://github.com/yantingque/bullet-journal/tree/v2.6.0)。** 本報告的 Web 功能、測試與圖片皆對應同一發行來源，Android 原生容器另維持 2.2.0。
+> **對應固定來源：[v2.9.0](https://github.com/yantingque/bullet-journal/tree/v2.9.0)。** Web／Node 版本為 2.9.0，Android 原生來源為 2.7.0。程式、fixture、測試與五張圖片來自同一發行來源。
 >
-> 重現方式：依 README checkout tag，執行 `npm ci`、`npm test`、`npm run demo`。這是本機展示，沒有公開線上服務；模型、GPU 與 Android 真機結果不包含在基本展示承諾內。
->
-> 五張圖均由新暫存 SQLite 與合成資料生成，未讀取個人筆記、帳務、錄音或配對設定。CI 的實際結果以該提交的 Actions 為準。
+> 依 README 執行 `npm ci`、`npm test`、`npm run demo` 可在本機重現；沒有公開線上登入服務，也不需要開發者的資料庫、密碼、模型或 GPU。
 
 ## 一、專案摘要（履歷精華版）
 
 ### 一句話定位
 
-使用原生 JavaScript、Node.js 與 SQLite 建置的個人筆記與生活管理工具，將任務、專案進度、行事曆及帳務集中在同一份資料來源，透過離線佇列、版本核對與可預覽的語音輸入，處理手機與電腦切換時的重複輸入、修改衝突及進度接續問題。
+以原生 JavaScript、Node.js 24 與 SQLite 建置的個人自架管理工具，透過六分類、可預覽的口語輸入、逐次完成的固定任務與離線版本核對，處理手機及電腦切換時的重複輸入、進度接續與修改衝突。
 
 ### 履歷條列版
 
-- 以 Node.js、SQLite 建置跨裝置筆記與專案進度管理。
-- 實作離線佇列、版本檢查與操作去重，保留衝突修改。
-- 以整數金額與原子交易處理轉帳、手續費及對帳。
-- 串接 Whisper、Ollama，提供工作狀態與人工核對流程。
+- 以 Node.js、SQLite 建置六分類與跨裝置任務管理。
+- 以每週規則及日期紀錄區分單次完成與整組結束。
+- 實作離線佇列、版本核對與操作去重，保留衝突修改。
+- 建立隔離展示、合成截圖及 Windows／Linux 自動測試。
 
-以上為實作成果，不代表已證明使用者效率、辨識準確率或營運規模的提升；相關數字見第四節。
+以上描述實作行為，不代表使用者效率或模型準確率的量化提升。
 
 ## 二、技術棧與系統架構
 
-### 來源與版本界線
-
-本報告只分析此倉庫的子彈筆記，原始碼、測試、展示 fixture 與截圖腳本一同發佈。Web／Node 版本為 2.6.0，Android 原生容器仍為 2.2.0；APK 編號不能代表其連線載入的 Web 功能版本。
-
-固定重現使用 `v2.6.0`，不要將未來持續更新的 main 當成固定快照。`npm run demo` 建立新暫存資料並即時產生配對碼；`npm start` 是另一條正式資料入口。基本展示不需要模型、GPU、私人資料庫或開發者的 SDK。
-
 ### 技術清單
 
-| 分類 | 從程式與設定確認的技術 | 實際用途與限制 |
+| 分類 | 從程式／設定確認的技術 | 使用方式與限制 |
 | --- | --- | --- |
-| 語言 | JavaScript ES Modules、Python、Java；PowerShell、CMD、VBScript | Web／服務、轉錄子程序、Android 容器及 Windows 操作腳本。 |
-| Web 前端 | HTML、CSS、原生 DOM、Fetch、hash routing | 無 React／Vue；主要畫面由 `public/app.mjs` 與功能模組組成。 |
-| 後端 | Node.js ≥24；`node:http`、`node:https`、`node:sqlite`、`child_process` | 自行處理路由與驗證，沒有 Express、ORM 或微服務框架。 |
-| 資料 | SQLite WAL、JSON 欄位、localStorage、IndexedDB | SQLite 保存服務端資料；localStorage 保存草稿、快取與待同步操作；IndexedDB 保存瀏覽器錄音分段。 |
-| 離線外殼 | Service Worker、Web App Manifest | 快取靜態資源；資料離線保存另由同步模組負責。 |
-| 短句語音 | Web Speech API、規則解析、共用詞彙表 | 瀏覽器轉文字後再分類；程式未設定 `processLocally`，不能宣稱這條路徑完全離線或全在地端辨識。 |
-| 錄音與轉錄 | MediaRecorder、Web Audio、faster-whisper、CTranslate2、PyAV | 錄音、音訊混合與本地 Whisper 轉錄。Python 檔有這些 import，但主專案尚無對應版本鎖定的 requirements 檔。 |
-| 本地模型服務 | Ollama HTTP API | 文字修飾、摘要及圖片解析呼叫；模型名稱由設定載入，沒有在專案內訓練模型。不能僅從程式碼確認使用者當下啟用的模型或 GPU。 |
-| 提醒 | `web-push` 3.6.7（optional）、Android Notification／AlarmManager／JobScheduler | Web 推播及原生提醒；不等於所有手機上都能準時送達。 |
-| Android | Java 17、AGP 8.9.2；minSdk 26、compileSdk／targetSdk 35；JUnit 4.13.2 | WebView 顯示共用網頁，原生層負責通知、背景同步與橋接；不是 Kotlin／Compose 或全原生畫面。 |
-| Windows 桌面 | Chrome／Edge `--app`、Node 啟動器 | 隱藏網址列的瀏覽器視窗；不是 Electron／Tauri。 |
-| 驗證工具 | Node `assert`、Playwright Core、Android JVM 測試 | 整合測試實際啟動隔離服務；本次未重跑 Android 建置或真機測試。 |
+| 語言 | JavaScript ES Modules、Python、Java；PowerShell、CMD、VBScript | Web／服務、轉錄子程序、Android 容器及 Windows 啟動腳本。 |
+| Web | HTML、CSS、原生 DOM、Fetch、hash routing | 無 React／Vue；`public/app.mjs` 與功能模組組成畫面。 |
+| 服務端 | Node.js ≥24；`node:http`、`node:https`、`node:sqlite`、`child_process` | 自行處理路由及輸入驗證，無 Express／ORM。 |
+| 資料 | SQLite WAL、JSON 欄位、localStorage、IndexedDB | SQLite 存正式資料；localStorage 存草稿與待傳操作；IndexedDB 存錄音片段。 |
+| PWA／桌面 | Service Worker、Web App Manifest；Chrome／Edge `--app` | 靜態外殼與資料同步分開；桌面不是 Electron／Tauri。 |
+| 短句語音 | Web Speech API；Android SpeechRecognizer；規則解析 | `manual-speech.mjs` 控制收音、累加及手動分類；系統辨識服務可能連網，不能宣稱全部在地端。 |
+| 會議與本地模型 | MediaRecorder、Web Audio、faster-whisper、CTranslate2、PyAV、Ollama HTTP | 轉錄、音訊混合、摘要及圖片解析；使用既有模型，沒有自行訓練或微調。Python 依賴未完整鎖版。 |
+| 提醒 | optional `web-push` 3.6.7；Notification／AlarmManager／JobScheduler | 服務與原生提醒不等於所有手機都能準時送達。 |
+| Android | Java 17、AGP 8.9.2、SDK 35、minSdk 26；JUnit 4.13.2 | 2.7.0 WebView 容器與通知／語音橋接；本次未重建或完成真機驗收，不附 APK。 |
+| 測試 | Node test／assert；Playwright 1.65.1；GitHub Actions | 鎖版瀏覽器測試工具；隔離服務與合成資料，不依賴私人工作目錄。 |
 
-依據：[package.json](./package.json)、[server.mjs](./server.mjs)、[轉錄程式](./transcribe-meeting.py)、[Android 設定](./android/app/build.gradle)、[桌面啟動器](./desktop.mjs)。
+依據：[package.json](./package.json)、[server.mjs](./server.mjs)、[Android 設定](./android/app/build.gradle)、[轉錄程式](./transcribe-meeting.py)、[桌面啟動器](./desktop.mjs)。
 
-### 資料流與模組職責
+### 資料流與主要模組
 
 ```text
 瀏覽器／Windows App 視窗／Android WebView
-  → public/app.mjs 與功能介面
-  → sync-engine.mjs：可離線的單筆任務、帳務操作
-       ├─ 可連線：HTTP API
-       └─ 斷線：本機快取與待送佇列 → 重連重送／衝突核對
-  → server.mjs：授權、版本檢查、輸入驗證、操作去重
-  → 領域邏輯與 SQLite → 回傳狀態 → 更新介面
+  → app.mjs：六分類表單與操作
+  → sync-engine.mjs：單筆項目／帳務的快取、佇列、重送
+  → server.mjs：授權、輸入與版本檢查、交易、去重
+  → SQLite → 回傳狀態 → 畫面／提醒快照
 
-短句語音／辨識文字
-  → 詞彙校正 → quick-capture-model.mjs、voice-work.mjs
-  → 專案／子任務／日期／進度預覽 → 人工確認
-  → /api/quick-batch：整批驗證與保存
+語音或貼上的文字
+  → manual-speech.mjs：收音累加，停頓不自動分類
+  → quick-capture-model.mjs、spoken-event.mjs、voice-work.mjs
+  → capture-category.mjs：六分類及相關欄位切換
+  → 原文／結果預覽 → 人工確認 → /api/quick-batch
+
+固定任務
+  → event-schedule.mjs：每週規則＋可見日期展開
+  → 完成本次：occurrenceDone 加入執行日期，主項目維持開啟
+  → 行事曆／今日待辦／提醒／回顧判斷該日狀態
+  → 明確 endSeries 命令才結束整組
 
 會議錄音
   → recording-store.mjs：IndexedDB 分段保存
-  → audio-parts.mjs：分段校驗、續傳、完成組裝
-  → ai-jobs.mjs：排隊／執行／完成／失敗／取消
-  → Python Whisper 轉錄／Ollama 分段摘要
-  → 逐字稿、時間戳播放、校正及待辦預覽
+  → audio-parts.mjs：2 MiB 校驗續傳與組裝
+  → ai-jobs.mjs：持久佇列、狀態、取消／重試
+  → Python Whisper／Ollama → 逐字稿、時間戳播放與待辦預覽
 ```
-
-快速新增批次不屬於單筆離線重播的範圍；連線失敗時保留預覽，依同一批次識別碼重試，不能宣稱所有 API 都有離線同步。
 
 | 模組 | 職責 |
 | --- | --- |
-| `public/task-progress.mjs`、`voice-work.mjs` | 完成量驗證、任務比例、專案平均進度、接續文字與語音規劃；經過幾天不會自動增加進度。 |
-| `public/finance-model.mjs`、`finance-history.mjs` | 金額與帳務規則、轉帳手續費連結、每個帳戶各自核對、明細搜尋與篩選。 |
-| `public/drafts.mjs`、`undo.mjs`、`sync-center.mjs` | 草稿恢復、有限時間內復原操作，以及衝突雙版本對照。 |
-| `ai-jobs.mjs`、`ai-runtime.mjs` | 持久化 AI 工作狀態、取消／重試與執行裝置資訊；不是前端虛構倒數進度。 |
-| `public/transcript-player.mjs`、`transcript-diff.mjs` | 時間戳連動播放；以有上限的詞級 Myers diff 提出校正詞候選，經勾選加入共用詞彙。 |
-| `backups.mjs`、`full-backup.mjs` | JSON／完整備份、校驗、預覽版本核對、安全副本與還原；完整格式另外包含錄音與工作紀錄。 |
-| `android/.../MainActivity.java`、`SyncJob.java`、`JournalNotices.java` | 限定 HTTPS origin 的 WebView 橋接、背景抓取快照、本機通知排程與操作。 |
+| `capture-category.mjs`、`quick-capture.mjs` | 六分類、日常驗證、類別切換保存草稿、確認後批次保存。 |
+| `event-schedule.mjs`、`model.mjs`、`android-model.mjs` | 每週規則、逐次完成日期、今日清單、提醒與 Android 快照。 |
+| `task-progress.mjs`、`voice-work.mjs` | 一般任務數量／百分比、專案進度、接續位置及口語規劃。 |
+| `finance-model.mjs`、`finance-history.mjs` | 整數分、費用與本金連結、分帳戶核對、明細查詢。 |
+| `drafts.mjs`、`undo.mjs`、`sync-center.mjs` | 草稿、限時復原及本機／服務端衝突對照。 |
+| `transcript-player.mjs`、`transcript-diff.mjs`、`meeting-actions.mjs` | 時間戳核對、詞級校正候選及可回連來源的會議待辦。 |
+| `backups.mjs`、`full-backup.mjs` | JSON／完整備份、校驗、預覽、安全副本及還原。 |
+| `android/` | HTTPS origin 限制的 WebView、SpeechRecognizer、背景快照與通知。 |
 
-這是單人、自行架設服務的架構，並非多租戶 SaaS；SQLite 與備份未見應用層加密，傳輸授權也不代表儲存檔案已加密。Android 背景同步設定週期為 15 分鐘，提醒使用非精確排程；電腦關機後無法取得新的服務端變更。模型服務的摘要只回報階段／耗時及已處理分段，沒有精確百分比時保留未知狀態。
+SQLite 與備份未見應用層加密；傳輸授權不代表儲存資料已加密。這是單人自架應用，不是多租戶 SaaS。單筆項目／帳務可離線排隊；日常新增及混合批次失敗保留草稿，需要連線確認，不能宣稱所有 API 都有離線重送。
 
-### 介面與工程視覺佐證
+### 介面與功能佐證
 
-五張圖均來自**v2.6.0 的隔離展示環境**，統一 **1440×900**，沒有拼造模型結果或使用個人資料。截圖腳本為 [capture-screenshots.mjs](./docs/capture-screenshots.mjs)，來源與圖片雜湊記錄於 [capture-manifest.json](./docs/screenshots/capture-manifest.json)。同一 tag 的 `npm run screenshots` 可重新生成圖片；日期與系統字型可能不同，並非逐像素快照承諾。
+五張圖均由本 tag 的隔離服務與 `scripts/demo-fixtures.mjs` 產生，統一 1440×900；沒有個人筆記、真實帳務、健康、錄音或憑證。日期與字型可隨環境不同。圖片及關鍵來源雜湊見 [manifest](./docs/screenshots/capture-manifest.json)，腳本為 [capture-screenshots.mjs](./docs/capture-screenshots.mjs)。
 
-![今日總覽：專案接續位置、任務、日常目標與帳務](./docs/screenshots/01-main-dashboard.png)
+![首頁：工作量進度、日常與收支](./docs/screenshots/01-main-dashboard.png)
 
-圖說：同一份服務資料組合出今日焦點、部分進度與帳務摘要，讓使用者不必分別開啟多個清單。
+圖說：抽屜完成 2／5 格與接續位置來自模擬資料，不以經過天數推算進度。
 
-![語音輸入後的專案與子任務預覽](./docs/screenshots/02-voice-project-preview.png)
+![原文與分類結果](./docs/screenshots/02-voice-classification-preview.png)
 
-圖說：一句話被拆成有歸屬的專案與子任務，顯示日期、2／5 格及接續位置，確認前不寫入。
+圖說：固定課程與每週習慣分開預覽，20:00–22:00 與期間可在確認前核對。
 
-![專案的整體完成度與子任務](./docs/screenshots/03-project-progress.png)
+![固定任務逐次完成](./docs/screenshots/03-recurring-task-calendar.png)
 
-圖說：專案完成度包含各子任務的部分完成量，並同時呈現下一項任務與從哪裡接續。
+圖說：本次完成紀錄和後續週期同時存在，避免按完成就把整組安排關閉。
 
-![帳戶對帳與提領手續費明細](./docs/screenshots/04-finance-reconciliation.png)
+![本金、手續費及對帳](./docs/screenshots/04-finance-reconciliation.png)
 
-圖說：提領本金、費用與帳戶核對分開呈現，實際餘額輸入只比較差額，不會直接改帳。
+圖說：提領與費用連動保存，各帳戶的核對狀態分開計算。
 
-![離線修改與服務端版本比較](./docs/screenshots/05-sync-conflict-comparison.png)
+![離線與服務端版本對照](./docs/screenshots/05-sync-conflict-comparison.png)
 
-圖說：以虛構筆記重現 HTTP 409 衝突，保留兩端內容，先匯出再決定採用版本；這是刻意觸發的防呆狀態。
+圖說：刻意以虛構筆記重現版本衝突，保留兩邊文字供使用者核對；localhost 是新展示服務位址。
 
 ## 三、核心技術亮點與工程決策
 
-下述取捨由現有程式推導；未發現可證明曾比較所有替代方案的正式決策紀錄或效能實驗。
+### 1. 離線修改、版本核對與重送去重
 
-### 1. 離線修改、版本衝突與重送去重
+**問題／限制：** 回應遺失不代表寫入失敗；手機與電腦同時改一筆資料時，直接採用最後回應會丟失內容。
 
-**問題／限制：** 手機斷線、兩台裝置修改同一項目，或服務已保存但回覆遺失，分別可能造成輸入消失、覆寫或重複新增。`navigator.onLine` 為真也不代表本機服務可連線。
+**實作方案：** `sync-engine.mjs` 以 localStorage 保存快取及待送操作，用 Web Locks／串列處理降低同裝置競態。服務端檢查 version，過期回覆 HTTP 409；衝突中心保留本機與服務端版本，先匯出再選擇採用或另存。單筆操作使用 operationId，批次使用 requestId、fingerprint 與 restore epoch，已提交但回應遺失時可確認同批結果。`/api/quick-batch` 在整批驗證後以 SQLite transaction 保存；無效子項不會只寫入半個專案。
 
-**實作方案：**
+依據：[sync-engine.mjs](./public/sync-engine.mjs)、[sync-center.mjs](./public/sync-center.mjs)、[server.mjs](./server.mjs) 的 `/api/quick-batch`／`client_operations`。
 
-- `public/sync-engine.mjs` 的 `offlineRequest()`、`optimistic()`、`flushOffline()` 將單筆任務及帳務修改放入本機佇列；以實際 HTTP 結果判斷連線。
-- 可用時以 Web Locks 序列化同來源操作；不支援時退回同一 JavaScript 執行環境的 Promise 鎖，不能聲稱 fallback 同樣具備跨分頁互斥。
-- 服務端依 `version` 拒絕過期寫入，回傳 409；操作識別碼與批次 fingerprint 用來核對重送內容。還原後另有 epoch，避免沿用舊操作。
-- 衝突依項目分組，沒有衝突的其他修改可繼續處理。`sync-center.mjs` 提供本機／服務端對照，匯出後才開放採用或另存；帳務不自動複製以免重複入帳。
+**取捨與效益：** 部署和衝突核對較直接，避免默默覆寫；代價是需要使用者處理衝突，不是 CRDT。兩台裝置各自新增完成日期時，也沒有自動集合合併。帳務維持整份 JSON 的版本核對，而非逐列合併。
 
-依據：[sync-engine.mjs](./public/sync-engine.mjs)、[sync-center.mjs](./public/sync-center.mjs)、`server.mjs` 的 `recordOperation()`、`/api/item`、`/api/quick-batch`。
+### 2. 一組每週規則，搭配獨立日期完成紀錄
 
-**取捨與效益：** 採服務端權威版本與人工解衝突，行為較容易核對；代價是衝突無法自動語意合併，瀏覽器儲存也有容量與清除風險。它不是 CRDT 或多人即時協作。這次隔離測試重現了斷線、同項目衝突及回覆遺失，確認資料保留與重送規則；不等於證明任何情況都不會遺失資料。
+**問題／限制：** 將固定任務存成一筆 status=done，會讓未來所有日期消失；預先生成無限子任務則會持續增加資料，且難以處理整組修改。
 
-### 2. 帳務用整數與明確操作維持一致性
+**實作方案：** `normalizeEventSchedule()` 驗證開始日期、每週星期、選填結束日與起訖時間。`expandEventItems()` 只展開查詢範圍，單次最多 370 天；資料庫保留主項目與規則。`completeOccurrence()` 去重保存 occurrenceDone 日期陣列，`occurrenceItem()` 產生當日狀態，主項目仍開啟。提醒按日期建立識別碼；回顧依完成日期統計。整組結束是獨立命令，舊手機提交 status=done 時由服務端轉為單次完成。`undoableChange()` 與備份一併保存完成日期。
 
-**問題／限制：** 轉帳本金若列為消費，支出會被高估；手續費若與本金分次保存，可能只成功一筆。核對轉出銀行也不能代表已清點現金。
+依據：[event-schedule.mjs](./public/event-schedule.mjs)、[model.mjs](./public/model.mjs)、[android-model.mjs](./public/android-model.mjs)、[undo.mjs](./public/undo.mjs)、[backups.mjs](./backups.mjs)。
 
-**實作方案：**
+**取捨與效益：** 將「排程規則」「某次完成」「整組生命週期」分開，不必為無限週期建立無限資料。代價是完成紀錄仍在主項目的 JSON 陣列，長期歷史與多裝置合併有擴充空間；修改、封存、刪除仍影響整組，尚無單次改期或跨日行程。
 
-- `cents()` 解析最多兩位小數，改以安全整數保存與運算，避開直接累加浮點金額。
-- `mutateFinance()` 先複製資料、執行領域規則並完整驗證；`transaction-with-fee` 將本金與費用當成同一操作，費用用 `feeForId` 連回原交易。
-- 金額、日期或帳戶變更後清除該筆核對；備註修改保留核對。轉帳兩端各自保存 `reconciled[accountId]`。
-- `/api/finance` 核對整份帳務版本，配合 SQLite 交易與操作去重保存結果。餘額校正新增調整明細，保留原交易。
+### 3. 語音轉文字與結構化提交分開
 
-依據：[finance-model.mjs](./public/finance-model.mjs) 的 `cents()`、`mutateFinance()`、`isReconciled()`；[finance-history.mjs](./public/finance-history.mjs)、`server.mjs` 的 `/api/finance`。
+**問題／限制：** 使用者停頓可能只是思考；中英術語可能誤聽；模型改寫也可能改動數字與日期。直接把辨識結果保存，難以核對。
 
-**取捨與效益：** 集中式帳務規則易在前後端共用並驗證。例如模擬提領 1,000 元、費用 15 元，銀行減 1,015、現金加 1,000，消費只算 15。代價是目前帳務仍為整包 JSON、整體版本衝突；不是雙式簿記或銀行串接系統，也沒有完成財務審計。
+**實作方案：** `manual-speech.mjs` 處理累加、停止與取消，收音結束不自動分類。`parseQuickCapture()`、`parseSpokenEvent()` 及 `spokenWorkProgress()` 解析日期、課程、進度與父子關係；`capture-category.mjs` 統一六分類，切換任務／行程保留排程，日常另用習慣規則。介面只保留原文及分類結果，使用者修改後確認才寫入；缺總量不猜分母。長錄音另由 IndexedDB、分段續傳及持久 AI 佇列處理，可用時間戳播放與勾選詞彙校正核對，不把模型輸出當成確定事實。
 
-### 3. 將語音辨識、規則解析與模型工作分層
+依據：[manual-speech.mjs](./public/manual-speech.mjs)、[quick-capture-model.mjs](./public/quick-capture-model.mjs)、[spoken-event.mjs](./public/spoken-event.mjs)、[capture-category.mjs](./public/capture-category.mjs)、[ai-jobs.mjs](./ai-jobs.mjs)。
 
-**問題／限制：** 中英夾雜的辨識可能失真；模型也可能改動數字或日期。長錄音若綁在一個無回饋請求，使用者無法判斷處理中、失敗或瀏覽器已中斷。
-
-**實作方案：**
-
-- 短句輸入先由 Web Speech API 產生文字，再以 `parseQuickCapture()`、`spokenWorkProgress()` 拆出專案、子任務、數量、日期及接續位置；預覽能修改與取消。新專案未勾選時，阻止子任務誤存。
-- 結構化專案名稱、進度與接續不由標題修飾覆寫；確認後才經 `/api/quick-batch` 整批驗證。缺少總量會要求補齊，不自行猜分母。
-- 長錄音由 IndexedDB 分段保存，再以 2 MiB 分段與 SHA-256 校驗續傳。`createAIJobs()` 將狀態保存在 SQLite，以單一執行槽處理佇列，支援取消、重試與超時；服務重啟會將原 running 工作標為失敗，不假裝已接續完成。
-- Python 轉錄器在 auto 模式依音長超過 30 秒及 CUDA 可用性決定是否嘗試 GPU，失敗可回退 CPU；這是程式門檻，不是已驗證的最佳切換點。Ollama 摘要按文字分段，模型選擇與資源配置由其服務處理。
-- 時間戳可連動錄音核對，詞級差異候選由使用者勾選後加入共用詞彙表。
-
-依據：[quick-capture-model.mjs](./public/quick-capture-model.mjs)、[voice-work.mjs](./public/voice-work.mjs)、[recording-store.mjs](./public/recording-store.mjs)、[ai-jobs.mjs](./ai-jobs.mjs)、[transcribe-meeting.py](./transcribe-meeting.py)、[transcript-diff.mjs](./public/transcript-diff.mjs)。
-
-**取捨與效益：** 規則確保已支援語句的數字與結構可核對，模型用於轉錄與內容整理，人工負責採用；代價是口語變體需要擴充語料，規則與模型都不保證正確。這是既有模型的應用整合，沒有微調、訓練自訂 ASR，也不能宣稱已降低多少辨識錯誤率。
+**取捨與效益：** 先明確呈現將寫入的欄位，基本分類不需要模型；代價是口語變體仍需測試與人工核對。混合句的分類意圖偵測仍有全句預設，後段明說另一分類可能影響前段，不能保證任意句子都正確。系統語音與本地轉錄是不同路徑，沒有自訂 ASR 訓練或準確率提升的實測證據。
 
 ## 四、待補齊與可優化清單（面試防禦用）
 
-### 本次實際驗證與證據界線
+### 實際驗證及證據界線
 
-發佈整理時重新啟動隔離服務，確認能登入、建立虛構資料並操作五個畫面，瀏覽器沒有收到 pageerror；另完成下列可攜測試入口：
+公開來源的 `npm test` 包含 32 個通過、0 個失敗；其中 17 句為文字分類案例，不是模型辨識率或覆蓋率。`npm run test:e2e` 執行五組瀏覽器套件及五個合成截圖流程，驗證六分類、日常四頻率、逐次完成／復原／整組結束、舊通知指令相容、回應遺失、離線重送、備份、專案及帳務。固定提交的跨平台結果以 GitHub Actions 為準，見[測試文件](./docs/testing.md)。
 
-```powershell
-npm ci
-npm test
-npx playwright install chromium
-npm run test:e2e
-```
+本次沒有重建 Android、實機驗證推播、量測模型 GPU／CPU 或用私人健康圖片測準確度。基本展示關閉模型與定時通知，不假造推論結果。
 
-測試涵蓋語音預覽、父子歸屬、數量驗證、原子保存、帳戶核對、衝突與重送；它們不是語音辨識準確率測試，也不構成覆蓋率數字。Android 真機通知、長錄音 CPU／GPU 效能與長期資料規模，這次未測。
+### 量化數據補充建議
 
-### 最值得補的三組指標
-
-| 指標 | 目前能寫的結論 | 本地量測方法 |
+| 指標 | 可寫的數據 | 本地量測方法 |
 | --- | --- | --- |
-| 語音結構解析正確率與新增耗時 | **[待補充數據]** | 建立至少 50 句含取消、跨日、中英術語、父子任務與進度的標註語料；比對分類、parentId、日期、done／total、next。分開量「辨識文字→解析」及「真實錄音→辨識→解析」；用 `performance.now()` 記錄 p50／p95，列明句長與瀏覽器。 |
-| 同步重送正確性與恢復耗時 | **[待補充數據]** | 以 Playwright 對 `item`、`finance`、`quick-batch` 分別執行至少 100 次斷線、409 與已提交但丟失回覆的案例。統計最終筆數、重複筆數、未解衝突數與恢復 p50／p95；寫明斷線長度與資料量，不能只報「通過率 100%」。 |
-| 本地轉錄速度與中英辨識品質 | **[待補充數據]** | 固定模型與人工逐字稿，用同一批 1／10／30 分鐘音檔分別測 CPU、CUDA；記錄硬體、模型、冷／熱啟動、耗時／音長比 RTF，以及中文 CER／英文 WER。可用 PowerShell `Measure-Command` 包住轉錄指令，或 Python `time.perf_counter()` 計時；實際執行入口為 `transcribe-meeting.py <model_path> <audio_path>`。 |
+| 文字解析與新增耗時 | [待補充數據] | 擴充至少 50 句標註語料，分別比對 type、日期、星期、進度與歸屬；以 performance.now() 量 p50／p95，列明句長與瀏覽器。真實錄音另測，不能混為同一準確率。 |
+| 同步恢復與重複寫入 | [待補充數據] | Playwright 對 item、finance、quick-batch 各做至少 100 次斷線、409 及提交後遺失回應；統計最終筆數、重複數、未解衝突及恢復 p50／p95。 |
+| 本地轉錄速度與中英品質 | [待補充數據] | 同一批 1／10／30 分鐘人工標註音檔分別測 CPU／CUDA；記錄硬體、模型、冷熱啟動、RTF、中文 CER／英文 WER。入口為 transcribe-meeting.py <model_path> <audio_path>。 |
 
-不要將規則測試案例數、程式行數或排版檢查畫面數換算成覆蓋率、使用者效率或模型準確率。
+不能把案例數、頁面檢查數或程式行數換算成使用者效率或測試覆蓋率。
 
-### 兩項明顯技術債與面試回答方向
+### 兩項技術債與面試追問
 
-**1. 模組邊界與資料存取仍偏集中。**
+**1. 集中式畫面、路由及 JSON 資料存取。** `app.mjs` 與 `server.mjs` 仍較集中；`readItems()` 全量讀取 entries，搜尋在記憶體篩選，帳務和完成日期也保存在 JSON。應先按任務、帳務、錄音拆 application service／repository，再以資料量實測決定日期索引、FTS 或完成紀錄獨立資料表。面試可說明目前以單人部署簡單為取捨，尚未證明大量資料與併發容量。
 
-本次檔案計數：`public/app.mjs` 2,489 行、`server.mjs` 1,232 行。畫面、事件與服務路由仍集中；`readItems()` 讀出全部 entries 再解析 JSON，全站搜尋也在記憶體篩選，帳務保存整份 JSON。小型單人資料容易部署，但不能據此宣稱可承受大量併發或大量資料。
+**2. 選用模型與 Android 的驗收環境未完整鎖定。** Node／Playwright 有 lockfile 與 CI，但 Python 模型環境、CUDA、Android SDK、簽章及真機通知未納入同一驗收。下一步建立獨立環境規格、固定錄音語料及真機測試矩陣，與無模型基本展示分開公布。面試若問「能否全部一鍵重現」，基本展示與自動化測試可以依命令執行，模型推論和手機背景行為仍需另備環境。
 
-下一步先按任務、帳務、錄音、授權拆 application service 與 repository，保留既有 API／回歸案例；再以實測決定是否為日期、parentId 及搜尋建立欄位／索引或 SQLite FTS。**面試追問：**「為什麼沒有直接用資料庫查詢？」可回答目前優先讓個人應用的規則與部署簡單，但清楚知道全量讀取與同步 SQLite 呼叫的擴充邊界，尚未完成容量驗證。
-
-**2. 選用模型與 Android 的環境驗收仍未完整。**
-
-本次已加入 lockfile 鎖定的 Playwright、可攜測試、合成展示與 CI，解除了依賴私人工作目錄才能重現的問題。但 Python 轉錄環境沒有完整版本鎖定，GPU 相依函式庫與本地模型須自行準備；Android SDK、簽章及真機通知也沒有納入這次 CI。
-
-下一步為模型建立獨立環境規格及固定語料效能驗收，為 Android 加上可攜建置與真機測試矩陣；與無模型基本展示分開公布。**面試追問：**「所有功能都能一鍵重現嗎？」基本合成展示和自動化測試已有命令；模型推論、GPU 與手機背景提醒仍需另備環境，不能用 Web 測試替代。
-
-### 從固定公開版本重現
-
-依 README checkout `v2.6.0`。展示服務會建立新的暫存 SQLite、隨機埠與本次配對碼，不接既有服務。原始碼、fixture、圖片及產生腳本位於同一發行來源。
+### 重現命令
 
 ```sh
 npm ci
@@ -209,7 +167,7 @@ npm test
 npm run demo
 ```
 
-正常 Ctrl+C 結束清除暫存展示。要重跑瀏覽器驗收或產生圖片：
+瀏覽器驗收及重新拍圖：
 
 ```sh
 npx playwright install chromium
@@ -217,4 +175,4 @@ npm run test:e2e
 npm run screenshots
 ```
 
-Linux 系統依賴可使用 `npx playwright install --with-deps chromium`。輸出為 `docs/screenshots/`，manifest 記錄圖片與關鍵來源雜湊。日期、隨機埠及字型依環境不同；這是功能重現，不是逐像素保證。CI 實際結果以固定提交的 Actions 為準。
+Linux 缺系統依賴時使用 `npx playwright install --with-deps chromium`。不需要私人工作目錄或固定密碼，輸出圖片和來源雜湊在同一 tag 中。

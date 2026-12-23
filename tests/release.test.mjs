@@ -7,7 +7,7 @@ import {emptyFinance,mutateFinance,financeSummary,isReconciled,withdrawalCashAcc
 import {filterTransactions} from '../public/finance-search.mjs';
 import {startDemo} from '../scripts/demo-server.mjs';
 const today='2026-12-21';
-test('2.6 voice plans preserve parent, quantities, continuation and explicit dates',()=>{
+test('2.9 voice plans preserve parent, quantities, continuation and explicit dates',()=>{
  const {rows}=parseQuickCapture('明天整理房間分三天做，抽屜已整理兩格共五格，下次從第三格繼續',{today,uuid:randomUUID});
  assert.equal(rows.length,2);assert.equal(rows[0].data.type,'P');assert.equal(rows[0].planDays,3);
  assert.equal(rows[1].data.parentId,rows[0].data.id);assert.deepEqual(rows[1].data.progress,{done:2,total:5,unit:'格'});

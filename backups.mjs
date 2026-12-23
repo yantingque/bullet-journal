@@ -1,3 +1,4 @@
+import {normalizeEventSchedule} from './public/event-schedule.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -56,6 +57,7 @@ export function createBackups(db, dataFolder) {
       unique(p[table], key);
     }
     for (const item of p.entries) {
+      if(['E','T'].includes(item.type))normalizeEventSchedule(item);else requireValid(!item.recurrence&&!item.endTime);
       if (item.progress != null) { requireValid(item.type === 'T'); validateTaskProgress(item.progress); }
       requireValid(id(item.id) && Object.hasOwn(types, item.type) && Object.hasOwn(statuses, item.status) &&
         text(item.title, 160) && item.title.trim() && text(item.notes, 12000) && text(item.next, 300) &&

@@ -10,7 +10,8 @@ export function validateTaskProgress(value) {
   return { done: value.done, total: value.total, unit: value.unit.trim() };
 }
 export function normalizeEntryProgress(input, prior) {
-  const progress = input.type === 'T' ? validateTaskProgress(
+  const fixed=Object.hasOwn(input,'recurrence')?input.recurrence:prior?.recurrence;
+  const progress = input.type === 'T' && !fixed ? validateTaskProgress(
     Object.hasOwn(input, 'progress') ? input.progress : prior?.progress) : null;
   let status = input.status;
   if (progress) {

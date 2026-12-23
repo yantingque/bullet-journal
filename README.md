@@ -1,74 +1,71 @@
 # 子彈筆記 · Personal Bullet Journal
 
-**2.6.0｜可重現的合成資料展示：任務、專案進度、行事曆、帳務與語音預覽**
+**2.9.0｜六分類、固定任務逐次完成，以及可重現的合成資料展示**
 
-使用原生 JavaScript、Node.js 24 與 SQLite 的單人自架應用，以離線修改、版本核對及確認後才寫入的語音預覽，處理跨裝置待辦接續和修改衝突。Whisper／Ollama 是選用整合，基本展示不需要模型、GPU 或 Android SDK。
+使用原生 JavaScript、Node.js 24 與 SQLite 的單人自架工具，集中管理任務、行程、日常、筆記、日誌與專案。以人工確認的語音預覽、離線修改佇列及版本核對，處理跨裝置輸入、進度接續和同步衝突。基本展示不需要模型、GPU 或 Android SDK。
 
-[固定版本 v2.6.0](https://github.com/yantingque/bullet-journal/tree/v2.6.0) · [技術報告](PORTFOLIO_REPORT.md) · [三分鐘展示](docs/interview-demo.md) · [測試範圍](docs/testing.md) · [安全邊界](SECURITY.md)
+[固定版本 v2.9.0](https://github.com/yantingque/bullet-journal/tree/v2.9.0) · [專案技術報告](PORTFOLIO_REPORT.md) · [三分鐘展示](docs/interview-demo.md) · [測試範圍](docs/testing.md) · [操作手冊](docs/user-guide.md) · [安全邊界](SECURITY.md)
 
-> 五張圖片均由本版本的隔離服務與虛構資料產生，沒有個人筆記、帳務、健康、錄音、密碼或私人服務網址。GitHub 提供程式與本機重現方式，不是可直接連線操作的公開網站。
+> 圖片、fixture、測試與 Web 程式均對應 2.9.0。GitHub 提供原始碼及本機重現方式，沒有可直接登入的公開網站。展示不讀取開發者的資料庫、筆記、帳務、健康資料、錄音或憑證；每次啟動產生新的配對碼。
 
-![今日焦點、任務部分進度、日常目標與帳務摘要](docs/screenshots/01-main-dashboard.png)
+![今日焦點、部分進度、日常目標與帳務摘要](docs/screenshots/01-main-dashboard.png)
 
-圖說：同一份展示資料組合出每日任務、接續位置與收支資訊。
+圖說：同一份合成資料組合出任務接續位置、習慣完成度及收支資訊。
 
-## 從固定版本開始
+## 重現 2.9.0
 
-需要 **Node.js 24 以上**及一般瀏覽器。Windows PowerShell、macOS／Linux shell 皆可使用：
+需要 **Node.js 24 以上**及一般瀏覽器；Windows PowerShell、macOS／Linux shell 可使用相同命令：
 
 ```sh
-git clone --branch v2.6.0 --depth 1 https://github.com/yantingque/bullet-journal.git
+git clone --branch v2.9.0 --depth 1 https://github.com/yantingque/bullet-journal.git
 cd bullet-journal
 npm ci
 npm test
 npm run demo
 ```
 
-終端機會列出本次的本機網址及隨機配對碼。開啟該網址並輸入碼，即可使用填好資料的展示。**沒有固定公開密碼，也不必索取開發者資料庫。**
+終端機列出本次的本機網址及隨機配對碼，開啟網址並輸入碼即可。沒有固定公開密碼，不必索取私人資料庫。
 
-- `demo` 使用 OS 新暫存目錄、隨機埠與合成資料，不載入正常的 `data/`。
-- 每次重新產生配對碼與資料。Ctrl+C 正常停止會清除本次暫存資料；異常斷電可能留下 OS 暫存檔。
-- 展示模式關閉模型呼叫與定時提醒，不假造推論結果或向裝置發通知。
-- 不會自動開啟麥克風、上傳私人檔案或連接既有筆記服務。
+- `demo` 使用新的 OS 暫存目錄、隨機埠及 `scripts/demo-fixtures.mjs`，不載入正常 `data/`。
+- 正常 Ctrl+C 結束會清除本次展示；異常斷電可能留下 OS 暫存資料。
+- 展示關閉模型呼叫與定時提醒，不假造推論結果、不向裝置發通知。
+- 不自動開啟麥克風；可貼文字測試分類。Android 的系統語音服務另需真機。
 
-### 建議操作
+## 2.9.0 的主要變更
 
-1. 首頁查看「整理抽屜」2／5 格、40% 與接續位置。
-2. 展開「房間整理」，比對子任務部分進度與專案整體完成度。
-3. 按右下角麥克風，直接貼入文字即可驗證，不需允許麥克風：
-
-   ```text
-   明天整理房間分三天做，抽屜已整理2格共5格，下次從第三格繼續
-   ```
-
-4. 按「分類並預覽」，確認前不會新增；可調整進度、日期及父子歸屬。
-5. 記帳 → 對帳清單 → 展示銀行，查看提領與費用；完成任務後試用復原。
-
-![語音專案與子任務預覽](docs/screenshots/02-voice-project-preview.png)
-
-圖說：規則先拆出結構化欄位，日期、進度與歸屬可核對後一次提交。
-
-## 功能與工程做法
-
-| 範圍 | 2.6.0 實作 |
+| 範圍 | 實際行為 |
 | --- | --- |
-| 任務／專案 | 開始與截止、優先順序、今日焦點、子任務／筆記總覽、橫向時間軸、部分完成量及接續位置；改期保留進度，完成後可復原。 |
-| 語音新增 | 規則解析專案、子任務、日期、數量／百分比；缺總量不猜分母；先預覽，再以同一批次識別碼提交。 |
-| 帳務 | 整數分、轉帳、提領、費用連動、退款、預算、固定收支；分帳戶核對、明細搜尋篩選及餘額調整明細。 |
-| 行事曆／日常 | 週／月／年、週日開週；固定日期、每週天數／次數目標、生日及達成歷史。 |
-| 同步 | 單筆任務／帳務離線佇列、版本核對、去重、衝突雙版本比較；批次預覽失敗保留，須連線重試。 |
-| 錄音／AI（選用） | IndexedDB 保存、2 MiB 校驗續傳、Whisper、Ollama 摘要、時間戳播放、詞彙校正候選及待辦轉任務。 |
-| 資料保護 | 草稿、完整備份／校驗／預覽還原、裝置撤銷、復原碼及提醒狀態。 |
+| 六分類 | 快速記錄及語音預覽統一任務、行程、日常、筆記、日誌、專案；只呈現相關欄位。舊資料類型仍可存取。 |
+| 日常入口 | 快速記錄可直接新增每天、每週指定日、每週目標或每月固定日；星期由週日開始。 |
+| 課程／會議 | 作為任務或行程的內容種類；兩者切換保留開始日期、每週星期、起訖時間及選填結束日期。待定留空。 |
+| 固定任務 | 「完成本次」保存該日紀錄，後續日期繼續顯示及提醒；「結束整組」在編輯視窗另行確認，可復原。 |
+| 語音介面 | 只保留原文與分類結果；停頓、停止收音不會自動分類。預覽可修改，確認才批次寫入。 |
+| 回顧／保存 | 每日／每週回顧計入逐次完成；日期紀錄隨版本同步及備份，衝突保留兩端供核對。 |
 
-![專案總覽與部分完成度](docs/screenshots/03-project-progress.png)
+![原文與分類結果：固定課程及日常目標](docs/screenshots/02-voice-classification-preview.png)
 
-圖說：整體完成度按有效子任務比例計算，筆記、封存與刪除不計入。
+圖說：每週三、五 20:00–22:00 的課程與每週五天的日常分開呈現，確認前不寫入。
 
-![對帳、提領及手續費](docs/screenshots/04-finance-reconciliation.png)
+![固定任務完成本次後仍保留下次排程](docs/screenshots/03-recurring-task-calendar.png)
 
-圖說：提領 1,000 元加費用 15 元，銀行減 1,015、現金加 1,000，支出只算費用。
+圖說：合成課程的本次已完成，但同一每週規則仍在後續執行日顯示，不以整組完成取代單次紀錄。
 
-## 測試與重新擷取截圖
+## 其他工程實作
+
+- **任務與專案**：部分完成量、接續位置、上級專案、子任務／筆記總覽、橫向時間軸；改期保留一般任務進度。
+- **帳務**：整數分、轉帳、提領、手續費連動、退款、預算、固定收支、分帳戶對帳與明細篩選。
+- **同步與復原**：單筆項目／帳務離線佇列、操作去重、版本衝突比較、草稿、完成／改期／封存復原。
+- **會議與 AI（選用）**：IndexedDB 錄音保存、2 MiB 校驗續傳、Whisper、Ollama 摘要、時間戳播放、共用詞彙與待辦轉任務。
+
+![提領、費用與分帳戶對帳](docs/screenshots/04-finance-reconciliation.png)
+
+圖說：提領 1,000 元加手續費 15 元，銀行減 1,015、現金加 1,000；消費只計費用。
+
+![刻意重現的離線版本衝突](docs/screenshots/05-sync-conflict-comparison.png)
+
+圖說：兩個虛構版本同時保留，先匯出再選擇採用；圖中的 localhost 為新展示服務的隨機位址。
+
+## 驗證與重新拍圖
 
 ```sh
 npm ci
@@ -78,47 +75,20 @@ npm run test:e2e
 npm run screenshots
 ```
 
-Linux 缺系統函式庫時，使用 `npx playwright install --with-deps chromium`。
+Linux 缺系統函式庫時改用 `npx playwright install --with-deps chromium`。
 
-- `npm test`：Node 規則與隔離 HTTP API 測試，不需瀏覽器或模型。
-- `npm run test:e2e`：四組 Playwright 套件加五個截圖流程；使用暫存及忽略的工作目錄，不改已提交圖片。
-- `npm run screenshots`：產生五張 1440×900 圖片至 `docs/screenshots/`。manifest 記錄圖片及關鍵來源雜湊，供核對使用，不是簽章。
-- CI 設定包含 Windows／Ubuntu Node 測試及 Ubuntu Chromium 流程；實際結果請看相同 commit 的 Actions／Checks。
+- Node 測試包含規則與隔離 HTTP API；17 句文字語料是分類案例，不能當作 ASR 準確率。
+- 五組 Playwright 套件涵蓋六分類、日常四頻率、逐次完成／復原／結束、舊通知相容、專案進度、帳務及同步衝突；另驗證五個截圖流程。
+- `test:e2e` 的截圖寫入暫存目錄；`screenshots` 才更新 `docs/screenshots/` 的五張 1440×900 圖片。
+- `capture-manifest.json` 記錄版本、來源及圖片雜湊，供核對，不是簽章或逐像素快照承諾。
+- Windows／Ubuntu Node 與 Ubuntu Chromium 由 GitHub Actions 執行；以該提交的實際結果為準。
 
-![刻意重現的同步衝突](docs/screenshots/05-sync-conflict-comparison.png)
+## 部署與限制
 
-圖說：以虛構筆記重現另一裝置修改，保留兩端內容，先匯出後再採用版本。
+`npm start` 是自己的正式資料入口，會使用 `data/`，與 `npm run demo` 分開。環境變數、配對、備份與 HTTPS 見[操作手冊](docs/user-guide.md)。Windows 的桌面視窗使用 Chrome／Edge App 模式，不是 Electron／Tauri。
 
-## 正式使用與展示模式分開
+本版 Android 原生來源版本為 **2.7.0**，Web／服務為 **2.9.0**；不附 APK、私人簽章或模型。見 [Android 說明](android/README.md)。系統語音可能依賴手機／瀏覽器供應者，不能宣稱全部語音都在地端運行。
 
-`npm run demo` 是暫存示範。保存自己的資料時，另外啟動正常服務：
+固定任務完成可離線排隊；新增日常與混合批次需連線，失敗保留草稿／預覽。多裝置衝突由使用者核對，不自動合併完成日期。固定排程的修改、封存與刪除仍作用於整組，沒有單次改期；跨日行程需分開安排。既有項目不能直接轉成獨立日常，請從快速記錄新增。
 
-```powershell
-# Windows PowerShell
-$env:JOURNAL_SHOW_KEY='1'
-npm start
-```
-
-```sh
-# macOS / Linux
-JOURNAL_SHOW_KEY=1 npm start
-```
-
-正常服務預設監聽 `127.0.0.1:8776`，資料放在 `data/`。配對碼僅在 `JOURNAL_SHOW_KEY=1` 時輸出。跨裝置使用需自行設定受信任 HTTPS／私人網路，請勿提交自己的資料或設定。
-
-Windows 用 `Open-Desktop.cmd` 開啟完整版，`node desktop.mjs` 開啟小視窗；這是 Chrome／Edge App 模式，不是 Electron。Android 為 Java WebView 加原生通知，容器仍為 2.2.0；本版不附私人簽章或 APK，見 [Android 說明](android/README.md)。
-
-## 模型與平台限制
-
-- 展示和 CI 不需模型；正式環境設定見 [使用說明](docs/user-guide.md)。Python／GPU 環境須另外準備。
-- 瀏覽器初步聽寫可能由供應商處理，不宣稱完全本地。
-- Whisper auto 模式依音長與 CUDA 可用性嘗試 GPU，門檻尚無效能基準證明。
-- SQLite、快取與備份沒有應用層加密。
-- Android 約 15 分鐘週期背景同步，提醒受省電與系統排程影響，不是精確鬧鐘或秒級同步。
-- 尚無模型準確率、CPU／GPU 基準、覆蓋率及使用者效率數據，詳見技術報告。
-
-## 版本與公開範圍
-
-固定重現請用 `v2.6.0`；主分支之後可能繼續更新。Web／Node 2.6.0 與 Android 容器 2.2.0 分開編號。圖片可用同一版本的腳本與合成資料生成；日期、埠、配對碼及字型像素可能因時間與作業系統不同。
-
-只公開程式、測試、文件與合成展示；不含資料庫、備份、個人帳務／健康／錄音、Cookie、復原碼、模型、私人服務網址、憑證私鑰或 Android keystore。
+尚未量測 CER／WER、模型效能、使用者效率或測試覆蓋率；也未在本次驗證 Android 真機背景通知。這是單人自架工具，並非多租戶 SaaS、銀行串接或經審計的會計系統。

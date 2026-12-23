@@ -14,6 +14,9 @@ export async function seedDemo(api){
  await item('T','完成爬蟲入門練習',{parentId:study.id,date:shift(today,1),progress:{done:2,total:6,unit:'節'},next:'下一節練習解析 HTML。'});
  await item('T','整理本週待辦',{priority:'2',date:today});
  await item('E','每週計畫回顧',{time:'19:30',notes:'檢查完成量、下週行程與預算。'});
+ const weekday=new Date(today+'T00:00:00Z').getUTCDay();
+ const fixedCourse=await item('T','資料工程固定課程',{eventKind:'class',time:'20:00',endTime:'22:00',recurrence:{frequency:'weekly',days:[weekday,(weekday+2)%7].sort((a,b)=>a-b),until:shift(today,28)},occurrenceDone:[today],notes:'合成情境：本次已完成，下一次仍保留排程。'});
+ await item('E','展示訪談',{date:shift(today,1),time:'10:00',endTime:'11:00',eventKind:'meeting',notes:'地點：展示辦公室。所有內容為虛構。'});
  await item('J','今日整理紀錄',{notes:'先處理可在短時間完成的區域，再整理較大的物品。'});
  const routines=[];
  for(const [title,target]of [['讀英文',5],['運動',4]]){const id=randomUUID();await api('recurring',{id,version:0,title,kind:'routine',frequency:'quota',target,targetUnit:'days',times:[],days:[],start:today});routines.push(id);}
@@ -27,5 +30,5 @@ export async function seedDemo(api){
  const withdrawal={id:randomUUID(),type:'transfer',transferKind:'withdrawal',accountId:bank.id,toAccountId:cash.id,date:today,amount:100000,note:'生活現金提領'};
  await financeOp({op:'transaction-with-fee',row:withdrawal,fee:{id:randomUUID(),accountId:bank.id,categoryId:'',amount:1500,note:'提領手續費'}});
  await financeOp({op:'reconcile',accountId:bank.id,ids:[withdrawal.id],checked:true});
- return {today,project,drawer,conflictNote,bank,cash};
+ return {today,project,drawer,conflictNote,fixedCourse,bank,cash};
 }

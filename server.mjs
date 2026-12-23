@@ -1,3 +1,4 @@
+import {normalizeEventSchedule,completeOccurrence,nextOccurrenceDay} from './public/event-schedule.mjs';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -374,12 +375,14 @@ function recurringRule(input, prior) {
   if (!idValid(input.id) || !title || title.length > 160 || !['routine', 'birthday'].includes(input.kind)) {
     throw new Error('請填寫有效的名稱和類型');
   }
+  if(input.start!=null&&!dateValid(input.start))throw Error('請填有效的開始日期。');
+  if(input.notes!=null&&(typeof input.notes!=='string'||input.notes.length>12000))throw Error('日常筆記過長或格式無效。');
   const quota = input.kind === 'routine' && input.frequency === 'quota';
   if (!Array.isArray(input.times) || (!quota && !input.times.length) || input.times.length > 24 || !input.times.every(validTime)) {
     throw new Error('請至少填寫一個有效的提醒時間');
   }
   const rule = {
-    id: input.id, title, kind: input.kind, start: prior?.start || dayKey(),
+    id: input.id, title, kind: input.kind, start: prior?.start || (dateValid(input.start||'')?input.start:dayKey()), notes:typeof input.notes==='string'?input.notes.slice(0,12000):prior?.notes||'',
     version: (prior?.version || 0) + 1, paused: input.paused === true, times: [...new Set(input.times)].sort()
   };
   if (rule.kind === 'birthday') {
@@ -432,9 +435,17 @@ function edit(input, prior, items) {
   const project = items.find(item => item.id === input.parentId && !item.deleted);
   if (input.parentId && (!project || project.type !== 'P' || !['T', 'N'].includes(input.type) || project.id === input.id)) throw new Error('請選擇有效的上級專案');
   if (input.type !== 'P' && items.some(item => item.parentId === input.id)) throw new Error('請先移動這個專案底下的子任務');
+  const schedule=normalizeEventSchedule(input,prior);
+  // Older Android/web clients submit status=done. Treat that as one occurrence;
+  // only the explicit series command may end a recurring task.
+  if(input.type==='T'&&schedule.recurrence&&prior?.status!=='done'&&input.status==='done'&&input.endSeries!==true){
+    const master={...input,...schedule,status:prior?.status||'open'};
+    input=completeOccurrence(master,input.occurrenceDay||nextOccurrenceDay(master,dayKey()));
+  }
   const { progress, status } = normalizeEntryProgress(input, prior);
   return {
-    id: input.id, title: input.title.trim(), type: input.type, status, progress,
+    id: input.id, title: input.title.trim(), type: input.type, status, progress, ...normalizeEventSchedule(input,prior),
+    noteKind:input.type==='N'&&['idea','reflection'].includes(input.noteKind)?input.noteKind:'',
     notes: input.notes, next: input.next, date: input.date, month: input.month, time: input.time,
     dueDate, dueTime, dueRemind, priority: input.priority, remind: input.remind, parentId: input.parentId || '',
     ...(prior?.sourceMeetingId ? { sourceMeetingId: prior.sourceMeetingId, sourceQuote: prior.sourceQuote,
@@ -472,7 +483,7 @@ const mime = new Map([['/', 'text/html'], ['/app.mjs', 'text/javascript'], ['/mo
   ['/finance-model.mjs', 'text/javascript'], ['/finance.mjs', 'text/javascript'], ['/calendar.mjs', 'text/javascript'], ['/android.mjs', 'text/javascript'], ['/paper.css', 'text/css'],
   ['/offline.mjs','text/javascript'], ['/android-model.mjs','text/javascript'],
   ['/finance-voice.mjs','text/javascript'], ['/finance-preferences.mjs','text/javascript'],
-  ['/finance-search.mjs','text/javascript'], ['/finance-history.mjs','text/javascript'], ['/task-progress.mjs','text/javascript'], ['/voice-work.mjs','text/javascript'],
+  ['/finance-search.mjs','text/javascript'], ['/finance-history.mjs','text/javascript'], ['/task-progress.mjs','text/javascript'], ['/voice-work.mjs','text/javascript'], ['/manual-speech.mjs','text/javascript'], ['/capture-category.mjs','text/javascript'], ['/event-schedule.mjs','text/javascript'], ['/spoken-event.mjs','text/javascript'],
   ['/search.mjs','text/javascript'], ['/search-model.mjs','text/javascript'],
   ['/home-layout.mjs','text/javascript'],
   ['/undo.mjs','text/javascript'],

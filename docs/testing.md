@@ -1,31 +1,45 @@
-# 測試與可重現範圍 · 2.6.0
+# 測試與可重現範圍 · 2.9.0
 
-固定原始碼請 checkout `v2.6.0`。Node.js 24，執行 `npm ci`、`npm test`；不需要模型、GPU 或 Android SDK。測試使用隨機埠、新配對碼與隔離資料目錄。
+固定來源請 checkout v2.9.0。Node.js 24，執行 npm ci、npm test；基本測試不需要模型、GPU、Android SDK 或固定密碼。所有寫入使用新隨機埠與隔離資料。
 
 ## Node 測試
 
-- `journal.test.mjs`：授權、任務版本、焦點、日常、通知去重、垃圾桶、重啟保存及安裝資源。
-- `product.test.mjs`：語音日期／取消／頻率、原子批次、撤銷、復原、錄音分段及完整備份校驗／還原。
-- `release.test.mjs`：2.6 進度、三日專案／子任務、中文數字、接續、費用與分帳戶核對，以及合成展示啟動。
+- journal.test.mjs：授權、版本、焦點、日常、通知去重、垃圾桶、重啟保存及安裝資源。
+- product.test.mjs：口語日期／取消／頻率、原子批次、撤銷、復原、錄音分段與完整備份。
+- release.test.mjs：專案進度、數量、接續、費用、對帳及隔離展示啟動。
+- spoken-text.test.mjs：17 句文字分類，包含固定課程、會議、購物、日常、子任務與取消。
 
-整理版本時，本機 `npm test` 為 15 個通過、0 個失敗。計數包含子測試及檔案級測試，不是覆蓋率。
+本次公開來源執行結果為 32 個通過、0 個失敗。這是測試計數，不是覆蓋率、使用者效率或 ASR 準確率。
 
 ## 瀏覽器測試
 
-先 `npx playwright install chromium`（Linux 系統依賴用 `--with-deps`），再 `npm run test:e2e`。
+```sh
+npx playwright install chromium
+npm run test:e2e
+```
 
-四組套件在 `tests/e2e/`：語音專案預覽、任務進度與復原、帳務費用與對帳、離線同步與衝突。最後執行五個截圖流程。Playwright 依賴鎖定，不需要私人瀏覽器路徑；`PORTFOLIO_CHROME` 僅為選用覆寫。
+Linux 缺系統依賴時用 npx playwright install --with-deps chromium。五組套件：
 
-涵蓋缺總量、父專案取消勾選、日期繼承與覆寫、草稿恢復、回覆遺失重試、分帳戶核對、備份欄位及不同寬度。這些不是 ASR、模型準確率或壓力測試。
+| 套件 | 實際檢查 |
+| --- | --- |
+| journal-six-categories-check.mjs | 六分類、日常四頻率、切換保留欄位、逐次完成及復原、下一次保留、整組結束、舊通知指令、回應遺失去重、離線、備份及健康 CRUD。 |
+| journal-voice-work-check.mjs | 語音專案／子任務、中文數字、接續、缺總量、日期繼承、草稿、父專案防呆與批次重試。 |
+| journal-task-progress-check.mjs | 數量／百分比、完成復原、改期、草稿、離線重送、版本與備份。 |
+| journal-finance-ledger-check.mjs | 現金目的帳戶、轉帳／提領費用、連動修改、核對、篩選、餘額差及版本／回應遺失。 |
+| journal-sync-center-check.mjs | 保留本機修改、雙版本比較、匯出、另存／採用、連線、損壞佇列與儲存失敗。 |
 
-## CI
+最後另外啟動隔離展示，驗證五個截圖流程及實際 HTTP 409 衝突。test:e2e 的圖片寫入新暫存目錄，不修改已提交圖片；工作目錄在 .gitignore 中。
 
-`.github/workflows/ci.yml`：Windows／Ubuntu 跑 Node 測試，Ubuntu 安裝 Chromium 跑瀏覽器套件。實際成敗以相同 commit 的 Actions 結果為準。
+## 截圖與來源
 
-## 截圖
+npm run screenshots 才更新 docs/screenshots/ 的五張 1440×900 圖。資料僅由 scripts/demo-fixtures.mjs 建立，不讀正常 data。manifest 記錄來源與圖片 SHA-256，這是完整性核對，不是簽章。日期、隨機埠及字型會隨環境改變，不保證逐像素相同。
 
-`npm run screenshots` 在新暫存服務生成五張 1440×900 圖片。資料由 `scripts/demo-fixtures.mjs` 建立，不讀正常 `data/`；圖片及關鍵來源雜湊記在 manifest。圖像代表程式流程，不代表公開線上 Demo 或真實 AI 推論結果。
+圖片為首頁、原文／分類預覽、固定任務日曆、帳務對帳及刻意重現的衝突比較；不含登入畫面或配對碼。
 
-## 未涵蓋
+## CI 與乾淨重現
 
-本次未重建 Android／驗證真機背景通知，未量測模型 GPU、CER／WER；沒有覆蓋率或長期負載數字。Python 模型環境與 Android SDK 須另外設定。
+.github/workflows/ci.yml 在 Windows／Ubuntu 執行 Node 測試，Ubuntu 安裝 Chromium 執行五組瀏覽器及截圖流程。是否成功以同一提交的 Actions 為準。從 tag 乾淨 clone 後執行 npm ci、npm test、npm run test:e2e，可確認沒有依賴開發者工作區。
+
+## 邊界
+
+本次未重建 Android、未驗證真機通知／背景收音、未量測 CPU／GPU、CER／WER 或模型圖片準確度。健康測試使用合成數值；沒有讀個人健康照片。基本展示關閉模型與定時通知。混合分類語句仍需人工核對，整組規則沒有單次改期。

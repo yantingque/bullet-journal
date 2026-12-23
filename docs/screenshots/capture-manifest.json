@@ -1,16 +1,21 @@
 {
-  "productVersion": "2.6.0",
-  "releaseTag": "v2.6.0",
+  "productVersion": "2.9.0",
+  "releaseTag": "v2.9.0",
   "seed": "scripts/demo-fixtures.mjs",
   "renderer": "Playwright Chromium",
   "sourceNormalization": "UTF-8 with LF newlines",
   "sourceFiles": {
-    "server.mjs": "92f15c7a3d51c5ffb195b21d35603204e4114b84e7c12acc53e241815208da03",
-    "public/app.mjs": "d6a516e049fed8e22606b3da0d6f6a600c65d33e90700cccc01c28bb70863fb7",
+    "server.mjs": "5e53ba96ce1368dfec89da7ba04e0df41554242a00df5df58a19d0c1bc113d3a",
+    "public/app.mjs": "8d41734ae522e42f19b4a0b401b9cc63b12fec353b8a1fcad767e980f433c092",
     "public/voice-work.mjs": "1f3c47b6bc34caceb855810b2f120ce52a143b398cb98ebaff7f40048c300f01",
     "public/finance-model.mjs": "c39c8d70d95df6db9d2a82484d55e99af3eba680aea8452c207829677bdf30e4",
-    "scripts/demo-fixtures.mjs": "499f9e12e24ac06650740d77915181d680d720b4fb2ec7f1e5b6a373f56b854f",
-    "package-lock.json": "bf9b4ff0c57d173aa68c001636899d7ff7b011f81eef6efc29a710052aac9505"
+    "public/capture-category.mjs": "d125f5ca68a16fea937e7418403389775990b76c1951b2aa062821366f398d20",
+    "public/event-schedule.mjs": "16088512071f19bfd685b8d44da216cb262c3d912eb542ec9ad00e93a24be4d3",
+    "public/quick-capture-model.mjs": "20225d81fc50f9ba8b083ad1342fe1c4e455b53c65f5918bef054e919031acbf",
+    "public/manual-speech.mjs": "3569eb6a0db77e64769ea071c30f44cc9ac3cd47159abf0a34473c2ec4f8c425",
+    "docs/capture-screenshots.mjs": "714279a92ff20e3911a201560b7b327ecebb94291eb3fed5e77da271ddfb2918",
+    "scripts/demo-fixtures.mjs": "eeb596e2ae92e485ed1f8cab3132125a1137fbeaf532dcc1c17be2747c048e13",
+    "package-lock.json": "90a4e183e07153ec29969ef8711a6062037208dc830438e8b23509fc3a64b2ce"
   },
   "mockOnly": true,
   "source": "Isolated temporary SQLite database; synthetic API fixtures only.",
@@ -21,19 +26,19 @@
   "files": [
     {
       "file": "01-main-dashboard.png",
-      "sha256": "4ec23c55ca80448241b332525e0494d681d9ed223e26f909549cf00dda6f4326",
+      "sha256": "2205edb93d0485c3e707fad584f38fc72e81f2f5527f8c7a6498937ec3b68e45",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "02-voice-project-preview.png",
-      "sha256": "7c62190a7226847132aaed096667270e190fe81538ec3c4007d64092b292c07b",
+      "file": "02-voice-classification-preview.png",
+      "sha256": "291363485b6360ea08617edeb40a0a4cb1db6d083e0653d2f454b58d07069ef6",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "03-project-progress.png",
-      "sha256": "8317af3ad0b08e0979b91dd3a1e217844aa28d1bbc2ae1a4491051f7fb39b8c9",
+      "file": "03-recurring-task-calendar.png",
+      "sha256": "c9ae8d5d4d917fd7b505346032a76e6bc3bad8a3c17102031b3f4d7dce68a8c9",
       "width": 1440,
       "height": 900
     },
@@ -45,7 +50,7 @@
     },
     {
       "file": "05-sync-conflict-comparison.png",
-      "sha256": "48bf34ffcea50d389aa5fdcea212a2fb0c7d2a4319e9612f4a4721dee7a8767d",
+      "sha256": "601002a3729ed755698ba274165c33efc04b56671d1ad9e2653e65204315033a",
       "width": 1440,
       "height": 900
     }

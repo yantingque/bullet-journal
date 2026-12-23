@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.RecognitionListener;
 import android.webkit.*;
 import android.widget.*;
 import android.view.*;
@@ -17,10 +19,63 @@ import java.util.*;
 public class MainActivity extends Activity {
   WebView web;String origin="";ValueCallback<Uri[]> files;PermissionRequest media;
   final Handler handler=new Handler(Looper.getMainLooper());
+  SpeechRecognizer speech;boolean speechWanted=false,speechStopping=false,speechAwaiting=false;
+  String speechToken="",speechLanguage="zh-TW";int speechGeneration=0,speechBusy=0;
+  void speechEvent(String kind,String text,String message){
+    if(!trusted()||speechToken.isEmpty())return;
+    try{JSONObject result=new JSONObject().put("kind",kind).put("token",speechToken).put("text",text).put("message",message);
+      web.evaluateJavascript("window.dispatchEvent(new CustomEvent('journal-inline-speech',{detail:"+result+"}))",null);
+    }catch(Exception ignored){}
+  }
+  void finishSpeech(String message){
+    speechEvent("end","",message);speechWanted=false;speechStopping=false;speechAwaiting=false;speechGeneration++;
+    SpeechRecognizer prior=speech;speech=null;speechToken="";if(prior!=null){try{prior.cancel();}catch(Exception ignored){}try{prior.destroy();}catch(Exception ignored){}}
+  }
+  void nextSpeech(int generation){
+    if(!speechWanted||speechStopping||!trusted()||generation!=speechGeneration||speech==null)return;
+    try{speechAwaiting=true;speech.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+      .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+      .putExtra(RecognizerIntent.EXTRA_LANGUAGE,speechLanguage).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true));
+    }catch(Exception e){finishSpeech("無法啟動收音，原文已保留。");}
+  }
+  void beginSpeech(String language,String token){
+    if(!trusted()||token==null||!token.matches("[a-zA-Z0-9-]{1,80}"))return;
+    finishSpeech("");speechWanted=true;speechToken=token;speechLanguage="en-US".equals(language)?"en-US":"zh-TW";speechBusy=0;
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},46);return;}
+    createSpeech();
+  }
+  void createSpeech(){
+    if(!speechWanted||!trusted())return;
+    if(!SpeechRecognizer.isRecognitionAvailable(this)){finishSpeech("手機沒有可用的語音辨識服務，請直接輸入文字。");return;}
+    try{final int generation=++speechGeneration;
+    speech=SpeechRecognizer.createSpeechRecognizer(this);
+    speech.setRecognitionListener(new RecognitionListener(){
+      boolean valid(){return generation==speechGeneration&&speechWanted;}
+      String text(Bundle result){ArrayList<String> rows=result==null?null:result.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);return rows==null||rows.isEmpty()?"":rows.get(0);}
+      @Override public void onReadyForSpeech(Bundle params){}
+      @Override public void onBeginningOfSpeech(){speechBusy=0;}
+      @Override public void onRmsChanged(float rms){}
+      @Override public void onBufferReceived(byte[] buffer){}
+      @Override public void onEndOfSpeech(){}
+      @Override public void onEvent(int type,Bundle params){}
+      @Override public void onPartialResults(Bundle result){if(valid())speechEvent("partial",text(result),"");}
+      @Override public void onResults(Bundle result){if(!valid()||!speechAwaiting)return;speechAwaiting=false;speechBusy=0;
+        String value=text(result);if(!value.trim().isEmpty())speechEvent("result",value,"");
+        if(speechStopping)finishSpeech("已停止收音，請核對原文後再分類。");else handler.postDelayed(()->nextSpeech(generation),500);
+      }
+      @Override public void onError(int error){if(!valid()||!speechAwaiting)return;speechAwaiting=false;
+        if(speechStopping){finishSpeech("已停止收音，原文已保留。");return;}
+        if(error==SpeechRecognizer.ERROR_NO_MATCH||error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT){handler.postDelayed(()->nextSpeech(generation),650);return;}
+        if(error==SpeechRecognizer.ERROR_RECOGNIZER_BUSY&&++speechBusy<=3){handler.postDelayed(()->nextSpeech(generation),900);return;}
+        finishSpeech(error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS?"麥克風未獲允許，原文已保留。":"語音服務中斷，原文已保留，可再按繼續收音。");
+      }
+    });nextSpeech(generation);}catch(Exception e){finishSpeech("無法啟動語音服務，原文已保留。");}
+  }
   boolean trusted(){return web!=null&&web.getUrl()!=null&&sameOrigin(web.getUrl());}
   boolean sameOrigin(String value){try{Uri a=Uri.parse(origin),b=Uri.parse(value);return "https".equals(b.getScheme())&&Objects.equals(a.getHost(),b.getHost())&&(a.getPort()<0?443:a.getPort())==(b.getPort()<0?443:b.getPort());}catch(Exception e){return false;}}
   @Override public void onCreate(Bundle state){super.onCreate(state);JournalNotices.channels(this);origin=JournalNotices.prefs(this).getString("origin","");if(origin.isEmpty())setup();else launch();}
   void setup(){
+    finishSpeech("");
     LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(36,72,36,30);page.setBackgroundColor(0xfffaf7f0);
     TextView title=new TextView(this);title.setText("子彈筆記 · A 極簡紙感");title.setTextSize(25);page.addView(title);
     TextView info=new TextView(this);info.setText("輸入電腦服務的 HTTPS 網址（例如 Tailscale 網址）。接著在筆記畫面輸入配對密碼。通知權限可在提醒頁開啟。");info.setTextSize(16);info.setPadding(0,25,0,25);page.addView(info);
@@ -56,12 +111,16 @@ public class MainActivity extends Activity {
   void enable(){JournalNotices.prefs(this).edit().putBoolean("enabled",true).putBoolean("dismissed",false).apply();if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},43);else JournalNotices.show(this,true);}
   void disable(){JournalNotices.prefs(this).edit().putBoolean("enabled",false).apply();getSystemService(NotificationManager.class).cancel(JournalNotices.CARD_ID);}
   void notificationSettings(){startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
-  @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==43&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)JournalNotices.show(this,true);if(code==44&&media!=null){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)media.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else media.deny();media=null;}}
+  @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==43&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)JournalNotices.show(this,true);if(code==44&&media!=null){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)media.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else media.deny();media=null;}if(code==46){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)createSpeech();else finishSpeech("麥克風未獲允許，請直接輸入原文。");}}
   @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==42&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}
     if(request==45&&trusted()){String text="";if(result==RESULT_OK&&data!=null){ArrayList<String> list=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(list!=null&&!list.isEmpty())text=list.get(0);}web.evaluateJavascript("window.dispatchEvent(new CustomEvent('journal-native-speech',{detail:"+JSONObject.quote(text)+"}))",null);}}
   @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
-  @Override protected void onPause(){super.onPause();CookieManager.getInstance().flush();}
+  @Override protected void onPause(){finishSpeech("已離開 App，收音停止，原文已保留。");super.onPause();CookieManager.getInstance().flush();}
+  @Override protected void onDestroy(){finishSpeech("");super.onDestroy();}
   class Bridge{
+    @JavascriptInterface public void startInlineSpeech(String language,String token){handler.post(()->beginSpeech(language,token));}
+    @JavascriptInterface public void stopInlineSpeech(String token){handler.post(()->{if(!trusted()||!speechToken.equals(token))return;speechStopping=true;if(speech==null||!speechAwaiting){finishSpeech("已停止收音，原文已保留。");return;}try{speech.stopListening();}catch(Exception e){finishSpeech("已停止收音，原文已保留。");}});}
+    @JavascriptInterface public void cancelInlineSpeech(String token){handler.post(()->{if(speechToken.equals(token))finishSpeech("");});}
     @JavascriptInterface public void testNotification(){handler.post(()->{if(trusted())JournalNotices.alert(MainActivity.this,"manual-test","子彈筆記測試提醒","看到這則訊息代表 Android 已顯示測試提醒。","");});}
     @JavascriptInterface public void notificationStatus(){handler.post(()->{if(!trusted())return;try{String result=JournalNotices.diagnostics(MainActivity.this).toString();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('journal-native-notification-status',{detail:"+result+"}))",null);}catch(Exception ignored){}});}
     @JavascriptInterface public void update(String raw){if(raw==null||raw.length()>200000)return;handler.post(()->{if(!trusted())return;try{JSONObject value=new JSONObject(raw);JournalNotices.prefs(MainActivity.this).edit().putString("snapshot",value.toString()).putLong("syncAt",System.currentTimeMillis()).putString("syncError","").apply();JournalNotices.alarms(MainActivity.this,value.optJSONArray("alarms"));JournalNotices.show(MainActivity.this,false);}catch(Exception ignored){}});}

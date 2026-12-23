@@ -1,3 +1,6 @@
+import {forceReconnect} from './sync-engine.mjs';
+import {captureTypes,routineFrom,validateRoutine} from './capture-category.mjs';
+import {normalizeEventSchedule,eventOnDay,expandEventItems,eventLabel,eventScheduleText,occurrenceItem,occurrenceCompleted,nextOccurrenceDay,completeOccurrence} from './event-schedule.mjs';
 import { money } from './finance-model.mjs';
 import { offlineRequest, syncLabel, offlinePanel, wireOffline } from './offline.mjs';
 import { financeView, wireFinance } from './finance.mjs';
@@ -16,6 +19,7 @@ import { undoableChange, wireUndo } from './undo.mjs';
 import { notificationPanel, runtimePanel, wireStatus } from './status.mjs';
 import { deliveryState } from './diagnostics-model.mjs';
 import {productPanel,wireProductivity} from './productivity.mjs';
+import {wireManualSpeech} from './manual-speech.mjs';
 import {wireQuickCapture} from './quick-capture.mjs';
 import { normalizeEntryProgress, taskProgressText, projectProgress } from './task-progress.mjs';
 
@@ -161,135 +165,13 @@ let journalReviewRequest = 0;
 let savingEntry = false;
 const quickTypes = $('#quick-types');
 const quickSchedule = $('#quick-schedule');
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let nativeVoiceTarget;
-addEventListener('journal-native-speech',event=>{
-  const target=nativeVoiceTarget;nativeVoiceTarget=null;if(!target)return;
-  target.button.disabled=false;
-  if(!target.dialog.open||target.field.disabled)return;
-  const transcript=String(event.detail||'').trim();
-  if(transcript){target.field.value=[target.field.value.trim(),transcript].filter(Boolean).join(target.separator);target.field.dispatchEvent(new Event('input',{bubbles:true}));target.status.textContent='語音已轉為文字，請核對後儲存。';target.onTranscript?.();}
-  else target.status.textContent='沒有收到語音文字，可重新輸入。';
-});
-const isWindows = (navigator.userAgentData?.platform || navigator.platform).startsWith('Win');
-
-function wireVoiceInput(container, field, dialog, separator = ' ', onTranscript = null, language = null) {
-  const button = container.querySelector('button');
-  const status = container.querySelector('small');
-  const interim = container.parentElement.querySelector('[data-voice-interim]');
-  const fallback = isWindows ? '可點文字欄位後按 Win + H 使用 Windows 語音輸入。' : '請輸入文字或改用支援語音辨識的瀏覽器。';
-  const initial = SpeechRecognition
-    ? '瀏覽器可能會將語音送到其辨識服務。'
-    : fallback;
-  const errors = {
-    'not-allowed': '請允許瀏覽器使用麥克風。',
-    'service-not-allowed': '瀏覽器未開放語音辨識。',
-    'audio-capture': '找不到可用的麥克風。',
-    'no-speech': '沒有辨識到語音。',
-    network: '無法連上瀏覽器的語音辨識服務。'
-  };
-  let session;
-  let stopRequested = false;
-  let previewOnStop = false;
-  let afterStop;
-  function stop(preview, callback) {
-    if (!session || stopRequested) return;
-    stopRequested = true;
-    previewOnStop = preview;
-    afterStop = callback;
-    button.disabled = true;
-    status.textContent = '正在辨識最後一句…';
-    session.stop();
-  }
-  function reset() {
-    const previous = session;
-    session = undefined;
-    previous?.abort();
-    delete container.dataset.listening;
-    stopRequested = false;
-    previewOnStop = false;
-    afterStop = undefined;
-    if (interim) interim.textContent = '';
-    button.disabled = false;
-    button.textContent = '語音輸入';
-    status.textContent = initial;
-  }
-  reset();
-  button.onclick = () => {
-    if (field.disabled) return;
-    if(window.JournalAndroid?.recognize){nativeVoiceTarget={field,dialog,button,status,separator,onTranscript};button.disabled=true;status.textContent='正在使用手機語音辨識…';window.JournalAndroid.recognize(language?.value||'zh-TW');return;}
-    if (!SpeechRecognition) {
-      field.focus();
-      status.textContent = fallback;
-      return;
-    }
-    if (session) {
-      stop(true);
-      return;
-    }
-    const recognition = new SpeechRecognition();
-    recognition.lang = language?.value || 'zh-TW';
-    recognition.continuous = true;
-    recognition.interimResults = Boolean(interim);
-    let received = false;
-    let message = '';
-    recognition.onresult = event => {
-      if (session !== recognition || field.disabled) return;
-      const partial = [];
-      for (let index = event.resultIndex; index < event.results.length; index++) {
-        const result = event.results[index];
-        const phrase = result[0].transcript.trim();
-        if (!phrase) continue;
-        if (!result.isFinal) {
-          partial.push(phrase);
-          continue;
-        }
-        const joiner = field.value && !/\s$/u.test(field.value) ? separator : '';
-        if (field.value.length + joiner.length + phrase.length > field.maxLength) {
-          message = '欄位長度已達上限。請先調整已輸入的文字。';
-          recognition.stop();
-          break;
-        }
-        field.value += joiner + phrase;
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-        if (field === form.elements.title) $('#editor-error').textContent = '';
-        received = true;
-      }
-      if (interim) interim.textContent = partial.join(' ');
-    };
-    recognition.onerror = event => {
-      message = (errors[event.error] || '語音辨識中斷。') + ' ' + fallback;
-    };
-    recognition.onend = () => {
-      if (session !== recognition) return;
-      const shouldPreview = previewOnStop && received && !message;
-      const callback = afterStop;
-      session = undefined;
-      reset();
-      status.textContent = message || (received ? '語音已轉成文字，可以接著說或編輯文字。' : '沒有辨識到語音。');
-      if (shouldPreview) onTranscript?.();
-      callback?.();
-    };
-    try {
-      session = recognition;
-      recognition.start();
-      container.dataset.listening = '';
-      button.textContent = '停止語音輸入';
-      status.textContent = '聆聽中…';
-    } catch {
-      session = undefined;
-      reset();
-      status.textContent = fallback;
-    }
-  };
-  language?.addEventListener('change', () => stop(false));
-  dialog.addEventListener('close', reset);
-  return { reset, stop, listening: () => Boolean(session) };
+function wireVoiceInput(container, field, dialog, separator = ' ', _onTranscript = null, language = null) {
+  return wireManualSpeech(container, field, dialog, language, separator);
 }
 
 const entryVoiceBox = $('#entry-voice');
 const entryVoice = wireVoiceInput(entryVoiceBox, form.elements.title, editor);
-form.elements.type.innerHTML = Object.entries(types).filter(([key]) => key !== 'A')
+form.elements.type.innerHTML = Object.entries(captureTypes)
   .map(([key, label]) => `<option value="${key}">${key} · ${label}</option>`).join('');
 form.elements.status.innerHTML = Object.entries(statuses).map(([key, label]) => `<option value="${key}">${label}</option>`).join('');
 const registration = navigator.serviceWorker?.register('/sw.js').catch(() => null);
@@ -471,22 +353,24 @@ const deadlineLabel = item => item.dueDate
   : '';
 
 function canMoveToTomorrow(item, today) {
-  return item?.type === 'T' && item.status !== 'done' && (item.date || item.dueDate || '') <= today &&
+  return item?.type === 'T' && !item.recurrence && item.status !== 'done' && (item.date || item.dueDate || '') <= today &&
     (!item.dueDate || item.dueDate > today);
 }
 
 function itemRow(item, actions = false) {
+  const occurrenceDay=item.type==='T'&&item.recurrence?(item.occurrenceDay||nextOccurrenceDay(item,state.day)||nextOccurrenceDay(item,item.date)):'';
   const hasStatus = ['T', 'P'].includes(item.type);
-  const meta = [item.type === 'A' ? meetingKinds[item.meetingKind ?? 'meeting']?.label : types[item.type], item.date && shortDate(item.date), item.time, deadlineLabel(item),
-    item.priority && '優序 ' + item.priority, hasStatus && statuses[item.status]].filter(Boolean).join(' · ');
-  const buttons = actions && item.type === 'T' && item.status !== 'done' ? `
+  const meta = [item.type === 'A' ? meetingKinds[item.meetingKind ?? 'meeting']?.label : ['E','T'].includes(item.type)?eventLabel(item):types[item.type], item.date && shortDate(item.date), item.time, deadlineLabel(item),
+    occurrenceDay&&'本次 '+shortDate(occurrenceDay), item.priority && '優序 ' + item.priority, hasStatus && statuses[item.status]].filter(Boolean).join(' · ');
+  const buttons = actions && item.type === 'T' && item.status !== 'done' && (!item.recurrence||occurrenceDay) ? `
     ${canMoveToTomorrow(item, state.day) ? `<button class="quiet" data-action="tomorrow" data-id="${item.id}">移到明天</button>` : ''}
-    <button class="quiet done-button" data-action="done" data-id="${item.id}" aria-label="完成 ${escape(item.title)}">✓ <span>完成</span></button>` : '';
+    <button class="quiet done-button" data-action="done" data-id="${item.id}" data-day="${occurrenceDay}" aria-label="完成${item.recurrence?'本次 ': ' '}${escape(item.title)}">✓ <span>${item.recurrence?'完成本次':'完成'}</span></button>` : '';
   const project = state.items.find(parent => parent.id === item.parentId);
   return `<li class="entry ${hasStatus && item.status === 'done' ? 'finished' : ''}">
     <span class="entry-dot type-${item.type}" aria-hidden="true"></span>
     <button class="entry-main" data-action="edit" data-id="${item.id}">
       <strong>${escape(item.title)}</strong><small>${escape(meta)}${project ? ' · ' + escape(project.title) : ''}</small>
+      ${['E','T'].includes(item.type)&&(item.recurrence||item.endTime||['class','meeting'].includes(item.eventKind))?`<span class="next-text">${escape(eventScheduleText(item))}</span>`:''}
       ${taskProgressText(item) ? `<span class="task-progress-text">${escape(taskProgressText(item))}</span>` : ''}
       ${item.next ? `<span class="next-text">${item.type === 'T' ? '下次繼續：' : ''}${escape(item.next)}</span>` : ''}
       ${item.sourceMeetingId ? `<small>來源紀錄 · ${escape(state.items.find(source => source.id === item.sourceMeetingId)?.title || '來源已移至垃圾桶或刪除')}</small>` : ''}
@@ -502,7 +386,7 @@ const isEvent = item => item.type === 'E' || item.type === 'M';
 function compactEvents(events, emptyMessage) {
   return events.length ? `<ul class="compact-list">${[...events].sort(byTime).map(item => `<li>
     <button data-action="edit" data-id="${item.id}">
-      <span class="event-time">${item.time || '全天'}</span><strong>${escape(item.title)}</strong>
+      <span class="event-time">${item.time ? item.time+(item.endTime?'–'+item.endTime:'') : item.recurrence?'時間待定':'全天'}</span><strong>${escape(item.title)}</strong>
     </button></li>`).join('')}</ul>` : empty(emptyMessage);
 }
 
@@ -528,7 +412,7 @@ function compactToday() {
   const tasks = today.filter(item => item.type === 'T' && item.status !== 'done');
   const captures = items.filter(item => item.type === 'C' && !item.archived && item.status !== 'done');
   const weekEnd = shift(sunday(day), 6);
-  const upcoming = items.filter(item => isEvent(item) && !item.archived && item.date > day && item.date <= weekEnd);
+  const upcoming = expandEventItems(items,day,weekEnd).filter(item => isEvent(item) && !item.archived && item.date > day && item.date <= weekEnd);
   const days = [...new Set(upcoming.map(item => item.date))].sort();
   return `<section class="compact-events" aria-labelledby="compact-events-heading">
     <h2 id="compact-events-heading">今日事件</h2>
@@ -542,7 +426,7 @@ function compactToday() {
       ${taskProgressText(next) ? `<small>${escape(taskProgressText(next))}</small>` : ''}
       ${next.next ? `<small>下次繼續：${escape(next.next)}</small>` : ''}
     </button>
-    <button class="quiet" data-action="done" data-id="${next.id}" aria-label="完成 ${escape(next.title)}">✓</button>
+    <button class="quiet" data-action="done" data-id="${next.id}" aria-label="完成${next.recurrence?'本次 ':' '}${escape(next.title)}">✓</button>
   </section>` : ''}
   <details id="compact-tasks" class="compact-section">
     <summary>今日待辦 <span>${tasks.length} 件未完成</span></summary>
@@ -574,9 +458,9 @@ function todayView() {
   const { today, overdue, focus, next } = agenda(state.items, state.day);
   const events = today.filter(isEvent), tasks = today.filter(i=>i.type==='T');
   const stats=state.financeSummary;
-  const notes=state.items.filter(i=>['N','J','A'].includes(i.type)&&!i.archived).sort((a,b)=>(b.updated||b.created||'').localeCompare(a.updated||a.created||'')).slice(0,3);
+  const notes=state.items.filter(i=>['N','I','R','J','A'].includes(i.type)&&!i.archived).sort((a,b)=>(b.updated||b.created||'').localeCompare(a.updated||a.created||'')).slice(0,3);
   const blocks = {
-    focus: `<section class="paper-focus"><small>${focus?'今日焦點':'下一件事'}</small>${next?`<div class="focus-content"><button class="focus-title" data-action="edit" data-id="${next.id}">${next.time||''} ${escape(next.title)}</button>${taskProgressText(next) ? `<small class="focus-continuation">${escape(taskProgressText(next))}</small>` : ""}${next.next ? `<small class="focus-continuation">下次繼續：${escape(next.next)}</small>` : ""}</div><button class="focus-action" data-action="done" data-id="${next.id}">✓ 完成</button>`:'<strong>今天沒有待執行的任務</strong><button class="quiet" data-action="new-today">＋ 新增任務</button>'}</section>`,
+    focus: `<section class="paper-focus"><small>${focus?'今日焦點':'下一件事'}</small>${next?`<div class="focus-content"><button class="focus-title" data-action="edit" data-id="${next.id}">${next.time||''} ${escape(next.title)}</button>${taskProgressText(next) ? `<small class="focus-continuation">${escape(taskProgressText(next))}</small>` : ""}${next.next ? `<small class="focus-continuation">下次繼續：${escape(next.next)}</small>` : ""}</div><button class="focus-action" data-action="done" data-id="${next.id}">✓ ${next.recurrence?'完成本次':'完成'}</button>`:'<strong>今天沒有待執行的任務</strong><button class="quiet" data-action="new-today">＋ 新增任務</button>'}</section>`,
     events: `<section class="panel events"><h2>今日行程 <span>24 小時制</span></h2>${entryList(events,'今天沒有排定行程。')}</section>`,
     tasks: `<section class="panel tasks"><h2>今日待辦 <span>${tasks.filter(i=>i.status!=='done').length} 項未完成</span></h2>${entryList(tasks,'今天尚無待辦。',true)}</section>`,
     overdue: overdue.length ? `<section class="panel overdue"><h2>逾期未完成 <span>${overdue.length}</span></h2>${entryList(overdue,'',true)}</section>` : '',
@@ -604,14 +488,14 @@ function inboxView() {
 
 function inboxTasks(tasks) {
   const { today, overdue } = agenda(tasks, state.day);
-  const todayIds = new Set(today.map(task => task.id));
+  const todayIds = new Set(today.filter(task=>task.status!=='done').map(task => task.id));
   const overdueIds = new Set(overdue.map(task => task.id));
   const groups = { all: tasks, today: [], overdue: [], upcoming: [], unscheduled: [] };
   for (const task of tasks) {
     if (task.status === 'done') continue;
     if (overdueIds.has(task.id)) groups.overdue.push(task);
     else if (todayIds.has(task.id)) groups.today.push(task);
-    else if (task.date > state.day || task.dueDate > state.day) groups.upcoming.push(task);
+    else if (task.date > state.day || task.dueDate > state.day || task.recurrence&&(!task.recurrence.until||task.recurrence.until>state.day)) groups.upcoming.push(task);
     else if (!task.date && !task.dueDate) groups.unscheduled.push(task);
   }
   const visible = groups[taskFilter];
@@ -734,7 +618,7 @@ function weekView() {
 }
 
 function calendarDayEntries(items, day) {
-  const entries = items.filter(item => item.date === day || (item.type === 'T' && item.dueDate === day));
+  const entries = items.flatMap(item=>(item.type==='E'||item.type==='T'&&item.recurrence)?eventOnDay(item,day)?[occurrenceItem(item,day)]:[]:item.date===day||(item.type==='T'&&item.dueDate===day)?[item]:[]);
   const recurring = recurringList(day);
   return (entries.length ? entryList(entries, '') : '') + recurring || empty('—');
 }
@@ -1042,7 +926,7 @@ let notesQuery = '';
 function notesResults() {
   const terms = notesQuery.trim().toLocaleLowerCase().split(/\s+/);
   return [['J', '日誌'], ['N', '筆記']].map(([type, title]) => {
-    const entries = state.items.filter(item => !item.archived && item.type === type &&
+    const entries = state.items.filter(item => !item.archived && (type==='N'?['N','I','R'].includes(item.type):item.type===type) &&
       terms.every(term => [item.title, item.notes].some(value => value.toLocaleLowerCase().includes(term))));
     return `<section class="panel spaced"><h2>${title}</h2>${entryList(entries, '沒有符合的記錄。', false, (a, b) => byTime(b, a))}</section>`;
   }).join('');
@@ -1298,7 +1182,7 @@ function render(resetTimelineId) {
 
 const scheduleHints = {
   T: '預計哪天、幾點做，可提早開始。未設期限時，排程跨日仍未完成會列為逾期。',
-  E: '填事件開始的日期和時間。只有日期時，會顯示為全天。',
+  E: '設定事件開始日期與時間；課程、會議及固定行程的時間待定可留空。',
   J: '填寫日誌記錄的日期，時間可留白。'
 };
 
@@ -1312,23 +1196,49 @@ function syncFields() {
     button.setAttribute('aria-pressed', String(button.dataset.type === fields.type.value));
   }
   const type = fields.type.value;
-  const isTask = type === 'T';
+  const isTask = type === 'T',isHabit=type==='D';
+  $('#entry-habit').hidden=!isHabit;$('#entry-note-kind').hidden=type!=='N';
+  for(const f of $('#entry-habit').querySelectorAll('[name]'))f.disabled=!isHabit;
+  const quota=fields.habitFrequency.value==='quota';
+  for(const element of form.querySelectorAll('[data-habit-quota]'))element.hidden=!quota;
+  for(const element of form.querySelectorAll('[data-habit-days]'))element.hidden=fields.habitFrequency.value!=='monthly';
+  $('#entry-habit-weekdays').hidden=fields.habitFrequency.value!=='weekly';
+  fields.habitTarget.max=fields.habitUnit.value==='days'?7:99;fields.habitTarget.disabled=fields.habitUnit.disabled=!isHabit||!quota;
+  fields.time.closest('label').hidden=isHabit||['N','J','P'].includes(type);
+  fields.date.closest('label').hidden=type==='N';
+  $('#schedule-hint').hidden=isHabit||type==='N';
+  if(isHabit)fields.date.closest('label').firstChild.textContent='開始日期';
+  const fixedTask=isTask&&fields.eventRepeat.checked;
+  $('#end-series').hidden=!(draft?.version&&fixedTask);$('#end-series').textContent=draft?.status==='done'?'重新啟用整組':'結束整組';
+  $('#entry-occurrence-summary').hidden=!fixedTask;
+  $('#entry-occurrence-summary').textContent=fixedTask?`已完成 ${(draft?.occurrenceDone||[]).length} 次${draft?.occurrenceDone?.length?' · 最近：'+draft.occurrenceDone.slice(-5).join('、'):''}。完成本次不會結束後續安排。`:'';
+  fields.status.querySelector('[value=done]').disabled=fixedTask&&draft?.status!=='done';
+
+  const isEventType=['E','T'].includes(type);
+  fields.date.closest('label').firstChild.textContent=isEventType||isHabit?'開始日期':'排程日期';fields.time.closest('label').firstChild.textContent=isEventType?'開始時間':'排程時間';
+  $('#entry-event-schedule').hidden=!isEventType;
+  if(isEventType&&!['event','class','meeting'].includes(fields.eventKind.value))fields.eventKind.value='event';
+  fields.eventKind.disabled=fields.endTime.disabled=fields.eventRepeat.disabled=!isEventType;
+  const repeating=isEventType&&fields.eventRepeat.checked;
+  $('#entry-event-repeat').hidden=!repeating;fields.eventUntil.disabled=!repeating;
+  for(let n=0;n<7;n++)fields['recDay'+n].disabled=!repeating;
+
   $('#entry-next-label').textContent = isTask ? '下次從哪裡繼續' : '下一步';
   fields.next.placeholder = isTask ? '例如：從右邊第二格抽屜開始' : '';
-  $('#entry-progress').hidden = !isTask;
-  fields.trackProgress.disabled = !isTask;
-  const tracking = isTask && fields.trackProgress.checked;
+  $('#entry-progress').hidden = !isTask||fixedTask;
+  fields.trackProgress.disabled = !isTask||fixedTask;
+  const tracking = isTask && !fixedTask && fields.trackProgress.checked;
   $('#entry-progress-fields').hidden = !tracking;
   for (const key of ['progressDone', 'progressTotal', 'progressUnit']) fields[key].disabled = !tracking;
   fields.progressDone.required = fields.progressTotal.required = tracking;
   updateProgressPreview();
   const hasStatus = isTask || type === 'P';
-  const hasScheduleReminder = ['C', 'T', 'E', 'P', 'M'].includes(type) || Boolean(fields.remind.value);
+  const hasScheduleReminder = ['C', 'T', 'E', 'P', 'M'].includes(type);
   const fieldVisibility = {
     status: hasStatus,
     parentId: isTask || type === 'N',
-    priority: isTask || Boolean(fields.priority.value),
-    next: ['C', 'T', 'P', 'J'].includes(type) || Boolean(fields.next.value),
+    priority: isTask || type==='P',
+    next: ['C', 'T', 'P'].includes(type),
     month: !fields.date.value && (['C', 'T', 'E', 'P', 'I', 'M'].includes(type) || Boolean(fields.month.value)),
     remind: hasScheduleReminder,
     focus: isTask
@@ -1337,7 +1247,7 @@ function syncFields() {
   form.classList.toggle('journal-entry', type === 'J');
   form.classList.toggle('entry-without-status', !hasStatus);
   fields.status.disabled = !hasStatus;
-  quickSchedule.hidden = quickTypes.hidden || (!isTask && type !== 'E');
+  quickSchedule.hidden = editor.dataset.quick!=='true' || (!isTask && type !== 'E');
   for (const button of quickSchedule.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(fields.date.value === shift(state.day, Number(button.dataset.offset))));
   }
@@ -1355,6 +1265,7 @@ function syncFields() {
   if (fields.remind.disabled) fields.remind.value = '';
   fields.parentId.disabled = !['T', 'N'].includes(fields.type.value);
   if (fields.parentId.disabled) fields.parentId.value = '';
+  if(isHabit){fields.time.disabled=true;fields.remind.disabled=true;}
   syncNumericFields(form);
   renderEditorProjectItems();
 }
@@ -1444,7 +1355,8 @@ function openEditor(item, initial = {}, { quick = false, restoreDraft = true } =
   journalReviewRequest++;
   journalAI.disabled = false;
   journalAIResult.hidden = true;
-  draft = item ?? { id: uuid(), version: 0, type: 'C', status: 'open', archived: false, ...initial };
+  draft = item ?? { id: uuid(), version: 0, type: 'T', status: 'open', archived: false, ...initial };
+  form.elements.type.innerHTML=Object.entries({...captureTypes,...(!captureTypes[draft.type]?{[draft.type]:types[draft.type]||'待分類'}:{})}).map(([key,label])=>`<option value="${key}" ${key==='D'&&draft.version?'disabled':''}>${label}</option>`).join('');
   const options = state.items.filter(project => project.type === 'P' && (!project.archived || project.id === draft.parentId));
   form.elements.parentId.innerHTML = '<option value="">無</option>' + options.map(project => `<option value="${project.id}">${escape(project.title)}</option>`).join('');
   for (const field of form.elements) {
@@ -1456,7 +1368,9 @@ function openEditor(item, initial = {}, { quick = false, restoreDraft = true } =
   form.elements.progressDone.value = draft.progress?.done ?? '0';
   form.elements.progressTotal.value = draft.progress?.total ?? '';
   form.elements.progressUnit.value = draft.progress?.unit ?? '';
-  quickTypes.hidden = !quick;
+  form.elements.habitFrequency.value=draft.habitFrequency||'quota';form.elements.habitTarget.value=draft.habitTarget||5;form.elements.habitUnit.value=draft.habitUnit||'days';form.elements.habitDays.value=draft.habitDays||'';form.elements.habitTimes.value=draft.habitTimes||'';
+  form.elements.eventKind.value=draft.eventKind||'event';form.elements.endTime.value=draft.endTime||'';form.elements.eventRepeat.checked=Boolean(draft.recurrence);form.elements.eventUntil.value=draft.recurrence?.until||'';for(let n=0;n<7;n++)form.elements['recDay'+n].checked=draft.recurrence?.days.includes(n)||false;
+  quickTypes.hidden=true;editor.dataset.quick=String(quick);
   saveContinue.hidden = !quick;
   openBatch.hidden = !quick;
   entryVoice.reset();
@@ -1472,7 +1386,7 @@ function openEditor(item, initial = {}, { quick = false, restoreDraft = true } =
   $('#voice-corrected p').textContent = '';
   $('#archive').hidden = !item;
   deleteEntry.hidden = !item;
-  $('#archive').textContent = draft.archived ? '解除封存' : '封存';
+  $('#archive').textContent = (draft.archived ? '解除封存' : '封存')+(draft.recurrence?'整組':'');deleteEntry.textContent=draft.recurrence?'刪除整組固定行程':'刪除';
   $('#editor-error').textContent = '';
   const source = state.items.find(record => record.id === draft.sourceMeetingId && record.type === 'A');
   $('#entry-meeting-source').hidden = !draft.sourceMeetingId;
@@ -1494,7 +1408,7 @@ const undoUI = wireUndo({ restore: async action => {
 } });
 async function save(data, { recordUndo = true } = {}) {
   const previous = state.items.find(item => item.id === data.id);
-  data = { ...data, ...normalizeEntryProgress(data, previous) };
+  data = { ...data, ...normalizeEntryProgress(data, previous), ...normalizeEventSchedule(data, previous) };
   const item = await request('item', data);
   revision++;
   state.items = state.items.filter(existing => existing.id !== item.id).concat(item);
@@ -1721,17 +1635,22 @@ form.onsubmit = async event => {
   }
   const keepRecording = event.submitter === saveContinue;
   const inputs = Object.fromEntries(new FormData(form));
-  const data = { ...draft, ...inputs, status: inputs.status || 'open', time: inputs.time || '', remind: inputs.remind || '',
+  const data = { ...draft, ...inputs, status: inputs.status || draft.status || 'open', time: inputs.time || '', remind: inputs.remind || '',
     dueDate: inputs.dueDate || '', dueTime: inputs.dueTime || '', dueRemind: inputs.dueRemind || '',
     parentId: inputs.parentId || '', focus: form.elements.focus.checked };
   data.progress = progressFromForm();
+  data.endTime=inputs.endTime||'';data.eventKind=inputs.eventKind||'';data.recurrence=['E','T'].includes(inputs.type)&&form.elements.eventRepeat.checked?{frequency:'weekly',days:Array.from({length:7},(_,n)=>n).filter(n=>form.elements['recDay'+n].checked),until:inputs.eventUntil||''}:null;
+  for(const name of ['habitFrequency','habitTarget','habitUnit','habitDays','habitTimes',...Array.from({length:7},(_,n)=>'habitDay'+n),'eventRepeat','eventUntil',...Array.from({length:7},(_,n)=>'recDay'+n)])delete data[name];
   for (const key of ['trackProgress', 'progressDone', 'progressTotal', 'progressUnit']) delete data[key];
-  const buttons = form.querySelectorAll('button[type="submit"], #close, #archive, #open-batch, #delete-entry, #voice-skip, #voice-edit-transcript');
+  const buttons = form.querySelectorAll('button[type="submit"], #end-series, #close, #archive, #open-batch, #delete-entry, #voice-skip, #voice-edit-transcript');
   savingEntry = true;
   buttons.forEach(button => { button.disabled = true; });
   $('#editor-error').textContent = '';
   try {
-    await save(data);
+    if(inputs.type==='D'){
+      const rule=validateRoutine({...routineFrom(data,state.day),start:inputs.date||state.day,frequency:inputs.habitFrequency,target:Number(inputs.habitTarget),targetUnit:inputs.habitUnit,days:inputs.habitFrequency==='weekly'?Array.from({length:7},(_,n)=>n).filter(n=>form.elements['habitDay'+n].checked):(inputs.habitDays||'').split(/[,，、\s]+/).filter(Boolean).map(Number),times:(inputs.habitTimes||'').split(/[,，、\s]+/).filter(Boolean)});
+      if(draft.captureRequestId)await forceReconnect();draft.captureRequestId??=uuid();entryDraft.persist();await request('quick-batch',{requestId:draft.captureRequestId,rows:[{kind:'routine',data:rule}]});await refreshAfterWrite();
+    }else await save(data);
     entryDraft.clear();
     if (voiceDrafts && voiceDrafts.index + 1 < voiceDrafts.entries.length) {
       voiceDrafts.index++;
@@ -1749,7 +1668,7 @@ form.onsubmit = async event => {
       $('#compact-inbox').open = true;
     }
   } catch (error) {
-    $('#editor-error').textContent = error.message;
+    $('#editor-error').textContent = inputs.type==='D'&&!error.status?'日常尚未確認儲存，草稿已保留；請連線後重試。':error.message;
     if (error.status === 409) {
       entryDraft.persist();
       $('#entry-save-copy').hidden = $('#entry-load-latest').hidden = false;
@@ -1774,6 +1693,12 @@ $('#entry-load-latest').onclick = async () => {
     state = latest;
     openEditor(item, {}, { restoreDraft: false });
   } catch (error) { $('#editor-error').textContent = error.message; }
+};
+$('#end-series').onclick=async()=>{
+  if(savingEntry||!draft?.recurrence)return;
+  const ending=draft.status!=='done';if(ending&&!confirm('結束整組會停止後續的固定任務，已完成的日期仍保留。確定結束？'))return;
+  savingEntry=true;$('#end-series').disabled=true;
+  try{draft=await save({...draft,status:ending?'done':'open',endSeries:ending,progress:null});entryDraft.clear();editor.close();}catch(error){$('#editor-error').textContent=error.message;}finally{savingEntry=false;$('#end-series').disabled=false;}
 };
 $('#archive').onclick = async () => {
   try {
@@ -1806,7 +1731,10 @@ voiceTerms.addEventListener('input', () => {
   localStorage.setItem(voiceGlossaryKey, voiceTerms.value);
   voiceTerms.defaultValue = voiceTerms.value;
 });
-const voiceInput = wireVoiceInput($('#home-voice'), voiceText, voiceEditor, ' ', () => voiceForm.requestSubmit(), voiceLanguage);
+voiceText.addEventListener('input',()=>{try{draftStore('voice-input').write('current',{text:voiceText.value});}catch{}});
+addEventListener('journal-quick-source',event=>{voiceText.value=String(event.detail||'');voiceText.dispatchEvent(new Event('input',{bubbles:true}));});
+addEventListener('journal-quick-saved',()=>{draftStore('voice-input').remove('current');voiceText.value='';});
+const voiceInput = wireManualSpeech($('#home-voice'), voiceText, voiceEditor, voiceLanguage);
 const insertDatasheet = $('#voice-insert-datasheet');
 insertDatasheet.onclick = () => {
   const wasListening = voiceInput.listening();
@@ -1985,13 +1913,14 @@ editor.addEventListener('close', () => {
 $('#voice-add').onclick = () => {
   if(location.hash==='#finance'){void financeUI.open('voice');return;}
   const language = voiceLanguage.value;
+  const saved = draftStore('voice-input').read('current');
   voiceForm.reset();
   voiceLanguage.value = language;
+  voiceText.value = saved?.text || '';
   voiceError.textContent = '';
   voiceInput.reset();
   voiceEditor.showModal();
-  voiceRecord.focus();
-  voiceRecord.click();
+  voiceText.focus();
 };
 voiceClose.onclick = () => voiceEditor.close();
 voiceEditor.addEventListener('cancel', event => {
@@ -2094,10 +2023,7 @@ voiceForm.onsubmit = async event => {
   try {
     terms = parseVoiceGlossary(voiceTerms.value);
   } catch (error) {
-    $('#voice-glossary').open = true;
-    voiceError.textContent = error.message;
-    voiceTerms.focus();
-    return;
+    terms = new Map();
   }
   for (const term of applicableTerms(revised.text, state.glossary || [])) {
     for (const heard of terms.keys()) if (termKey(heard) === termKey(term.heard)) terms.delete(heard);
@@ -2280,7 +2206,7 @@ $('#view').onclick = async event => {
       case 'new-today': openEditor(null, { type: 'T', date: state.day }); break;
       case 'new-day': openEditor(null, { type: 'E', date: day }); break;
       case 'new-month': openEditor(null, { month }); break;
-      case 'done': await save({ ...item, status: 'done' }); break;
+      case 'done': await save(item.recurrence?completeOccurrence(item,button.dataset.day||nextOccurrenceDay(item,state.day)||nextOccurrenceDay(item,item.date)):{ ...item, status: 'done' });break;
       case 'tomorrow':
         if (canMoveToTomorrow(item, state.day)) await save({ ...item, date: shift(state.day, 1), focus: false });
         break;
@@ -2423,8 +2349,8 @@ const backupUI = wireBackups({ request, restored: async () => {
   await refreshAfterWrite();
 } });
 const productUI=wireProductivity({request,state:()=>state,finance:()=>financeCache,refresh:refreshAfterWrite,save,uuid});
-const quickUI=wireQuickCapture({request,state:()=>state,uuid,refresh:refreshAfterWrite,wireSpeech:(container,field,dialog,done)=>wireVoiceInput(container,field,dialog,' ',done,voiceLanguage),editSource:source=>{voiceInput.reset();voiceText.value=source;voiceError.textContent='';voiceEditor.showModal();voiceText.focus();}});
-const restoreQuick=document.createElement('button');restoreQuick.type='button';restoreQuick.className='quiet';restoreQuick.textContent='恢復快速新增預覽草稿';restoreQuick.onclick=()=>{if(quickUI.restore())voiceEditor.close();else voiceError.textContent='沒有可恢復的快速新增預覽。';};voiceForm.querySelector('.dialog-head').insertAdjacentElement('afterend',restoreQuick);
+const quickUI=wireQuickCapture({request,state:()=>state,uuid,refresh:refreshAfterWrite});
+
 const glossaryUI = wireGlossary({ request, updated: result => {
   if (!state) return;
   state.glossary = result.terms; state.glossaryVersion = result.version; revision++;

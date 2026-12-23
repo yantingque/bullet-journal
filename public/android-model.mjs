@@ -1,3 +1,4 @@
+import {expandEventItems} from './event-schedule.mjs';
 import { agenda, reminders, recurringNotices, recurringOn, shift } from './model.mjs';
 import { pendingBills, financeSummary } from './finance-model.mjs';
 import {quietUntil} from './reminder-plan.mjs';
@@ -8,8 +9,8 @@ export function androidSnapshot(state,finance=null) {
   const due=[...reminders(state.items,state.settings||{},now),...recurringNotices(state.rules||[],state.marks||{},now)];
   const alarms=[];
   const add=(id,at,title,body,task='')=>{if(Number.isFinite(at)&&at>Date.now()&&at<Date.now()+8*86400000)alarms.push({id,at,title,body,task});};
-  for(const item of state.items.filter(i=>!i.archived&&i.status!=='done')){
-    if(item.date&&item.time&&item.remind!=='')add('start:'+item.id,Date.parse(item.date+'T'+item.time+':00+08:00')-Number(item.remind)*60000,item.title,'排程 '+item.date+' '+item.time,item.id);
+  for(const item of expandEventItems(state.items,state.day,shift(state.day,7)).filter(i=>!i.archived&&i.status!=='done')){
+    if(item.date&&item.time&&item.remind!=='')add('start:'+item.id+(item.type==='E'||item.recurrence?':'+item.date:''),Date.parse(item.date+'T'+item.time+':00+08:00')-Number(item.remind)*60000,item.title,'排程 '+item.date+' '+item.time,item.id);
     if(item.type==='T'&&item.dueDate&&item.dueRemind){const at=item.dueTime?Date.parse(item.dueDate+'T'+item.dueTime+':00+08:00'):Date.parse(shift(item.dueDate,1)+'T00:00:00+08:00');add('due:'+item.id,at-Number(item.dueRemind)*60000,'截止提醒 · '+item.title,item.dueDate+' '+(item.dueTime||'當天結束'),item.id);}
   }
   for(let n=0;n<7;n++){
@@ -40,5 +41,5 @@ export function androidSnapshot(state,finance=null) {
   for(const alarm of alarms)alarm.at=quietUntil(alarm.at,state.reminderPreferences);
   return {day:state.day,updatedAt:state.offline||state.offlinePending?0:Date.now(),pendingWrites:state.offlinePending||0,offline:Boolean(state.offline),next:next?{id:next.id,title:next.title,time:next.time||'',dueTime:next.dueTime||'',note:next.next||''}:null,count:pending.length,
     upcoming:today.filter(i=>i.type==='E'||i.type==='M').map(i=>({title:i.title,time:i.time||''})).slice(0,3),
-    reminders:quietUntil(now.getTime(),state.reminderPreferences)===now.getTime()?due.slice(0,100):[],alarms:alarms.sort((a,b)=>a.at-b.at).slice(0,100)};
+    reminders:quietUntil(now.getTime(),state.reminderPreferences)===now.getTime()?due.slice(0,100):[],alarms:[...new Map(alarms.map(alarm=>[alarm.id,alarm])).values()].sort((a,b)=>a.at-b.at).slice(0,100)};
 }

@@ -1,4 +1,5 @@
-export const types = { C: '捕捉', T: '任務', E: '事件', P: '專案', I: '想法', M: '重要日子', R: '反思', J: '日誌', N: '筆記', A: '會議紀錄' };
+import {eventOnDay,expandEventItems,occurrenceItem,occurrenceCompleted,nextOccurrenceDay} from './event-schedule.mjs';
+export const types = { C: '捕捉', T: '任務', E: '行程', P: '專案', I: '想法', M: '重要日子', R: '反思', J: '日誌', N: '筆記', A: '會議紀錄' };
 export const meetingKinds = {
   class: { label: '上課', sections: '課程重點、範例與觀念、作業與期限、待複習' },
   meeting: { label: '會議', sections: '摘要、決議、待辦、待確認' },
@@ -200,16 +201,17 @@ export function agenda(items, day, now = new Date()) {
   const available = items.filter(item => !item.archived);
   const open = available.filter(item => item.type === 'T' && item.status !== 'done');
   const overdue = open.filter(item => {
-    const lastDay = item.dueDate || item.date;
+    if(item.recurrence&&(occurrenceCompleted(item,day)||!nextOccurrenceDay(item,item.date)))return false;
+    const lastDay = item.dueDate || (item.recurrence?item.recurrence.until:item.date);
     return lastDay && (lastDay < day || (item.dueDate === day && item.dueTime &&
       now.getTime() >= Date.parse(day + 'T' + item.dueTime + ':00+08:00')));
   });
-  const today = available.filter(item => item.date === day || (item.type === 'T' &&
-    (item.dueDate === day || (item.status !== 'done' && item.date && item.date < day && item.dueDate > day))));
+  const today = available.flatMap(item => (item.type==='E'||item.type==='T'&&item.recurrence) ? eventOnDay(item,day)?[occurrenceItem(item,day)]:[] : item.date === day || (item.type === 'T' &&
+    (item.dueDate === day || (item.status !== 'done' && item.date && item.date < day && item.dueDate > day)))?[item]:[]);
   const todayIds = new Set(today.map(item => item.id));
   const overdueIds = new Set(overdue.map(item => item.id));
-  const tasks = open.filter(item => todayIds.has(item.id) || overdueIds.has(item.id));
-  const focus = open.find(item => item.focus && item.date === day);
+  const tasks = open.filter(item => (todayIds.has(item.id) || overdueIds.has(item.id))&&!occurrenceCompleted(item,day)).map(item=>item.recurrence&&eventOnDay(item,day)?occurrenceItem(item,day):item);
+  const focus = tasks.find(item => item.focus && item.date === day);
   const next = focus ?? tasks.sort(byTaskPriority)[0];
   return { today, overdue, next, focus };
 }
@@ -233,7 +235,7 @@ export function reminders(items, settings, now) {
   }
   const start = sunday(day);
   if (settings.weekly && day === start && time >= settings.weekly) {
-    const weekEvents = items.filter(item => !item.archived && item.type === 'E' && item.date >= start && item.date <= shift(start, 6))
+    const weekEvents = expandEventItems(items,start,shift(start,6)).filter(item => !item.archived && item.type === 'E' && item.date >= start && item.date <= shift(start, 6))
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const future = items.filter(item => !item.archived && item.status !== 'done' && item.month >= day.slice(0, 7) && !item.date)
       .sort((a, b) => a.month.localeCompare(b.month));
@@ -242,7 +244,7 @@ export function reminders(items, settings, now) {
     result.push({ id: 'weekly:' + start, title: '本週行程與未來規劃',
       body: `本週 ${weekEvents.length} 個事件${firstEvent ? ' · 最近：' + firstEvent.title : ''}。未來誌 ${future.length} 筆待排程${firstPlan ? ' · ' + firstPlan.month + ' ' + firstPlan.title : ''}。` });
   }
-  for (const item of items) {
+  for (const item of expandEventItems(items,shift(day,-1),shift(day,1))) {
     if (item.archived || item.status === 'done') continue;
     if (item.date && item.time && item.remind) {
       const minutes = (Date.parse(item.date + 'T' + item.time + ':00+08:00') - now.getTime()) / 60000;
@@ -260,5 +262,5 @@ export function reminders(items, settings, now) {
         title: '截止提醒 · ' + item.title, body: `${item.dueDate} ${item.dueTime || '當天結束'}截止` });
     }
   }
-  return result;
+  return [...new Map(result.map(notice=>[notice.id,notice])).values()];
 }

@@ -1,21 +1,24 @@
-const schedule = ['date', 'time', 'month', 'dueDate', 'dueTime'];
+const schedule = ['date', 'time', 'month', 'dueDate', 'dueTime','endTime','recurrence'];
+const same=(a,b)=>JSON.stringify(a??'')===JSON.stringify(b??'');
 export function undoableChange(before, after) {
   if (!before || before.type === 'A' || !before.version || before.id !== after.id) return null;
   const archived = Boolean(before.archived) !== Boolean(after.archived);
   const completed = before.type === 'T' && before.status !== 'done' && after.status === 'done';
-  const rescheduled = schedule.some(key => (before[key] || '') !== (after[key] || ''));
-  if (!archived && !completed && !rescheduled) return null;
+  const marked = !same(before.occurrenceDone||[],after.occurrenceDone||[]);
+  const rescheduled = schedule.some(key => !same(before[key],after[key]));
+  if (!archived && !completed && !rescheduled && !marked) return null;
   const patch = {};
+  if(marked)patch.occurrenceDone=structuredClone(before.occurrenceDone||[]);
   if (archived) patch.archived = Boolean(before.archived);
   if (completed) { patch.status = before.status; patch.progress = before.progress ?? null; }
   if (rescheduled) {
     for (const key of [...schedule, 'remind', 'dueRemind']) {
-      if ((before[key] || '') !== (after[key] || '')) patch[key] = before[key] || '';
+      if (!same(before[key],after[key])) patch[key] = key==='recurrence'?structuredClone(before[key]??null):before[key]||'';
     }
   }
   if (Boolean(before.focus) !== Boolean(after.focus)) patch.focus = Boolean(before.focus);
   return { id: after.id, version: after.version, title: after.title, patch,
-    label: archived ? (after.archived ? '封存' : '解除封存') : completed ? '完成任務' : '調整日期與時間' };
+    label: archived ? (after.archived ? '封存' : '解除封存') : marked ? '完成本次任務' : completed ? (before.recurrence?'結束整組':'完成任務') : '調整日期與時間' };
 }
 export function wireUndo({ restore, duration = 15000 }) {
   const toast = document.createElement('div');

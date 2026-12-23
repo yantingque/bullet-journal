@@ -286,12 +286,12 @@
   <dialog id="voice-editor" aria-labelledby="voice-title">
     <form id="voice-form">
       <header class="dialog-head"><h2 id="voice-title">語音新增</h2><button class="quiet" type="button" id="voice-close" aria-label="關閉">✕</button></header>
-      <label>辨識文字<textarea name="transcript" maxlength="9000" rows="4" required placeholder="例如：明天下午三點開會"></textarea></label>
+      <label>輸入原文<textarea name="transcript" maxlength="9000" rows="5" required placeholder="可以分段說，也可以直接輸入，例如：整理房間分三天做…"></textarea></label>
       <div class="voice-input" id="home-voice"><button class="quiet" type="button">語音輸入</button><small role="status"></small></div>
       <label>辨識語言<select id="voice-language"><option value="zh-TW">中文（可夾英文術語）</option><option value="en-US">English</option></select></label>
       <p id="voice-interim" data-voice-interim class="muted"></p>
-      <button id="voice-insert-datasheet" class="quiet" type="button">插入 datasheet</button>
-      <details id="voice-glossary">
+      <button hidden id="voice-insert-datasheet" class="quiet" type="button">插入 datasheet</button>
+      <details hidden id="voice-glossary">
         <summary>自訂詞彙</summary>
         <label>誤聽寫法與正確拼法
           <textarea id="voice-terms" rows="3" maxlength="2000" placeholder="派森 = Python&#10;吉特哈勃 = GitHub" aria-describedby="voice-terms-help"></textarea>
@@ -306,7 +306,7 @@
       </section>
       <p id="voice-proofread-status" class="muted" role="status"></p>
       <footer class="dialog-actions">
-        <button class="quiet" type="button" id="voice-proofread">檢查語句</button>
+        <button hidden class="quiet" type="button" id="voice-proofread">檢查語句</button>
         <button class="primary" type="submit">分類並預覽</button>
       </footer>
     </form>
@@ -326,14 +326,24 @@
       <details id="voice-source" hidden><summary>查看辨識原文</summary><p id="voice-source-text"></p></details>
       <details id="voice-corrected" hidden><summary>查看校正後文字</summary><p></p></details>
       <div id="quick-types" class="quick-options" role="group" aria-label="快速切換" hidden>
-        <button class="quiet" type="button" data-type="C" aria-pressed="false">捕捉</button>
+        <button class="quiet" type="button" data-type="D" aria-pressed="false">日常</button>
         <button class="quiet" type="button" data-type="T" aria-pressed="false">任務</button>
-        <button class="quiet" type="button" data-type="E" aria-pressed="false">事件</button>
+        <button class="quiet" type="button" data-type="E" aria-pressed="false">行程</button>
       </div>
       <button class="quiet" id="open-batch" type="button" hidden>批次新增任務</button>
       <p id="entry-draft-status" class="muted" role="status"></p>
       <button id="entry-meeting-source" type="button" class="quiet" hidden>開啟來源會議紀錄</button>
       <label>項目<input name="title" maxlength="160" required placeholder="想到什麼？"></label>
+      <fieldset id="entry-habit" class="task-progress-editor" hidden>
+        <legend>日常設定</legend><div class="fields">
+          <label>頻率<select name="habitFrequency"><option value="quota">每週目標</option><option value="daily">每天定時</option><option value="weekly">每週指定日</option><option value="monthly">每月固定日</option></select></label>
+          <label data-habit-quota>每週目標<input name="habitTarget" type="number" min="1" max="7" value="5"></label>
+          <label data-habit-quota>計算方式<select name="habitUnit"><option value="days">天（同一天算一次）</option><option value="times">次</option></select></label>
+          <label data-habit-days>每月日期<input name="habitDays" placeholder="例如 1、15、28"></label>
+          <label>提醒時間（24 小時，可多個）<input name="habitTimes" placeholder="例如 0800、2000"></label>
+        </div><fieldset id="entry-habit-weekdays" class="event-weekdays" hidden><legend>每週哪幾天</legend><label class="check"><input type="checkbox" name="habitDay0">週日</label><label class="check"><input type="checkbox" name="habitDay1">週一</label><label class="check"><input type="checkbox" name="habitDay2">週二</label><label class="check"><input type="checkbox" name="habitDay3">週三</label><label class="check"><input type="checkbox" name="habitDay4">週四</label><label class="check"><input type="checkbox" name="habitDay5">週五</label><label class="check"><input type="checkbox" name="habitDay6">週六</label></fieldset><p class="muted">每週目標可不填時間；固定日常須填提醒時間。日常以打卡計算完成度。</p>
+      </fieldset>
+      <label id="entry-note-kind" hidden>筆記種類<select name="noteKind"><option value="">一般筆記</option><option value="idea">想法</option><option value="reflection">反思</option></select></label>
       <section id="entry-project-items" aria-label="專案關聯事項" hidden></section>
       <div class="voice-input" id="entry-voice" hidden>
         <button class="quiet" type="button">語音輸入</button>
@@ -370,6 +380,19 @@
         <p class="muted">例如整理 2／5 格；百分比填 40／100，單位填 %。填滿總量會完成任務；按完成也會填滿進度。重新開啟時請調低已完成數量。改期保留進度。</p>
       </fieldset>
       <label><span id="entry-next-label">下一步</span><input name="next" maxlength="300"></label>
+      <fieldset id="entry-event-schedule" class="task-progress-editor" hidden>
+        <legend>行程與重複排程</legend>
+        <div class="fields"><label>內容種類<select name="eventKind"><option value="event">一般</option><option value="class">課程</option><option value="meeting">會議</option></select></label><label>結束時間（待定可留空）<input name="endTime" type="time"></label></div>
+        <label class="check"><input name="eventRepeat" type="checkbox">每週固定行程</label>
+        <div id="entry-event-repeat" hidden>
+          <fieldset class="event-weekdays"><legend>每週哪幾天（週日為第一天）</legend>
+            <label class="check"><input name="recDay0" type="checkbox">日</label><label class="check"><input name="recDay1" type="checkbox">一</label><label class="check"><input name="recDay2" type="checkbox">二</label><label class="check"><input name="recDay3" type="checkbox">三</label><label class="check"><input name="recDay4" type="checkbox">四</label><label class="check"><input name="recDay5" type="checkbox">五</label><label class="check"><input name="recDay6" type="checkbox">六</label>
+          </fieldset>
+          <label>重複至日期（未定可留空）<input name="eventUntil" type="date"></label>
+          <p class="muted">排程日期為開始日期。切換任務／事件會保留排程；修改會套用整組。固定任務按「完成本次」只記錄該日；「結束整組」另行操作；開始／結束時間留空時顯示待定。</p>
+        </div>
+      </fieldset>
+      <p id="entry-occurrence-summary" class="muted" hidden></p>
       <label>筆記<textarea name="notes" maxlength="12000" rows="3"></textarea></label>
       <button class="quiet" type="button" id="polish-notes" hidden>修飾語句</button>
       <section id="polish-preview" hidden>
@@ -384,7 +407,7 @@
       <label class="check"><input name="focus" type="checkbox">設成今日焦點</label>
       <p id="editor-error" role="alert"></p>
       <footer class="dialog-actions">
-        <button type="button" class="quiet" id="archive">封存</button>
+        <button type="button" class="quiet" id="end-series" hidden>結束整組</button><button id="archive" type="button" class="quiet">封存</button>
         <button type="button" class="quiet danger" id="delete-entry" hidden>刪除</button>
         <button type="submit" class="primary">儲存</button>
         <button type="button" class="quiet" id="entry-save-copy" hidden>另存新筆</button>

@@ -6,9 +6,10 @@
 | --- | --- |
 | `server.mjs` | API、SQLite、版本檢查、提醒與本地 AI 協調 |
 | `device-sessions.mjs` | 隨機裝置權杖、雜湊保存、撤銷與一次性復原碼 |
+| `public/event-schedule.mjs`、`capture-category.mjs` | 每週規則、完成日期、六分類及日常驗證 |
 | `public/model.mjs` | 日期、週日開週、排序、日常及提醒共享規則 |
-| `public/quick-capture-model.mjs` | 拆項、日期／頻率、專案階層與語音補答 |
-| `public/quick-capture.mjs` | 可編輯預覽、AI 建議與整批提交 |
+| `public/quick-capture-model.mjs` | 拆項、日期／頻率、專案階層與每週排程 |
+| `public/quick-capture.mjs` | 六分類、原文／結果預覽與整批提交 |
 | `public/sync-engine.mjs`、`sync-center.mjs` | 快取、待傳、跨視窗鎖、重試、衝突比較與副本 |
 | `public/drafts.mjs`、`undo.mjs` | 草稿及有限時間的操作復原 |
 | `public/finance-model.mjs` | 整數分帳務運算與驗證 |
@@ -24,14 +25,13 @@
 
 ## 口語到可執行資料
 
-1. 系統或瀏覽器產生文字，共用詞彙處理已知誤聽。
-2. 規則拆項、取消前項、解析日期／目標及階層。不確定時顯示補問。
-3. 本地 AI 修飾標題與筆記，不擅自替換規則解析的日期、階層及數量。數量不符保留原預覽。
-4. 使用者勾選、修改或語音補答，確認後提交。
-5. `/api/quick-batch` 先驗證整批，再以 SQLite transaction 一次保存。
-6. requestId、fingerprint 與 restore epoch 防止重送重複新增，以及還原後重放舊批次。
+1. 系統／瀏覽器收音累加成文字，停頓或停止不觸發分類。
+2. 規則拆項、取消前項，解析日期、週期、父子任務與進度。
+3. capture-category.mjs 統一六分類，task/event 共用排程；日常採獨立習慣規則。
+4. 使用者核對原文與結果，必要時修改，再確認提交。
+5. /api/quick-batch 整批驗證，以 SQLite transaction 保存並用 requestId 去重。
+6. 固定任務以 occurrenceDone 保存日期，整組狀態及結束命令分開；提醒、回顧與備份共用此資料。
 
-一般項目及帳務可離線保存；混合批次提交需要連線，離線時預覽草稿保留。
 
 ## 同步與衝突
 
