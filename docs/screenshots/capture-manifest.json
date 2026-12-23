@@ -1,0 +1,53 @@
+{
+  "productVersion": "2.6.0",
+  "releaseTag": "v2.6.0",
+  "seed": "scripts/demo-fixtures.mjs",
+  "renderer": "Playwright Chromium",
+  "sourceNormalization": "UTF-8 with LF newlines",
+  "sourceFiles": {
+    "server.mjs": "92f15c7a3d51c5ffb195b21d35603204e4114b84e7c12acc53e241815208da03",
+    "public/app.mjs": "d6a516e049fed8e22606b3da0d6f6a600c65d33e90700cccc01c28bb70863fb7",
+    "public/voice-work.mjs": "1f3c47b6bc34caceb855810b2f120ce52a143b398cb98ebaff7f40048c300f01",
+    "public/finance-model.mjs": "c39c8d70d95df6db9d2a82484d55e99af3eba680aea8452c207829677bdf30e4",
+    "scripts/demo-fixtures.mjs": "499f9e12e24ac06650740d77915181d680d720b4fb2ec7f1e5b6a373f56b854f",
+    "package-lock.json": "bf9b4ff0c57d173aa68c001636899d7ff7b011f81eef6efc29a710052aac9505"
+  },
+  "mockOnly": true,
+  "source": "Isolated temporary SQLite database; synthetic API fixtures only.",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "files": [
+    {
+      "file": "01-main-dashboard.png",
+      "sha256": "4ec23c55ca80448241b332525e0494d681d9ed223e26f909549cf00dda6f4326",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-voice-project-preview.png",
+      "sha256": "7c62190a7226847132aaed096667270e190fe81538ec3c4007d64092b292c07b",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-project-progress.png",
+      "sha256": "8317af3ad0b08e0979b91dd3a1e217844aa28d1bbc2ae1a4491051f7fb39b8c9",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-finance-reconciliation.png",
+      "sha256": "09d4980f8e13b50de722aea93a7c3d7874ec657645e76ce6d9b587d49c6e49e6",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "05-sync-conflict-comparison.png",
+      "sha256": "48bf34ffcea50d389aa5fdcea212a2fb0c7d2a4319e9612f4a4721dee7a8767d",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

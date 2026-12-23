@@ -30,6 +30,6 @@ APK 為已簽署的 debug 個人測試包，尚未透過 Play 商店發佈。後
 
 - JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.9.2、SDK Platform 35、Build Tools 35.0.0。
 - 在 Android Studio 開啟此目錄，設定 SDK 後執行 `assembleDebug testDebugUnitTest lintDebug`。
-- 也可安裝上述工具後在專案根目錄執行 `gradle -p android assembleDebug testDebugUnitTest lintDebug`。SDK 路徑放在本機 `android/local.properties`，不要提交。Windows 建議使用 ASCII 路徑建置。通過後將 `android/app/build/outputs/apk/debug/app-debug.apk` 複製到自行建立的 `public/downloads/journal-android.apk`，網頁下載入口才可使用。公開庫不包含 APK、SDK、模型或簽章金鑰。
+- 本庫不包含私人 SDK 或建置工作目錄。需要自己安裝上述 JDK、Gradle 與 Android SDK；Windows 中文路徑有工具相容性問題時，可將原始碼複製到自己的 ASCII 路徑建置。
 - `JournalDataTest` 驗證 HTTPS origin、拒絕不安全來源、任務篩選與焦點排序；JavaScript 整合測試另外驗證通知快照與深連結。
 - WebView 僅允許設定的 HTTPS origin 使用橋接；拒絕混合內容、檔案存取和跨來源導航。外部網站交給瀏覽器。通知來源與同步 Cookie 均留在 App 私有空間，禁止系統備份／裝置轉移帶出配對資料。

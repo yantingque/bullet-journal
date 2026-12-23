@@ -1,91 +1,124 @@
 # 子彈筆記 · Personal Bullet Journal
 
-**2.2.0｜個人自架、手機與電腦同步的筆記、任務與本地 AI 工作台**
+**2.6.0｜可重現的合成資料展示：任務、專案進度、行事曆、帳務與語音預覽**
 
-將「快速捕捉 → 安排時間 → 執行 → 回顧」串成同一套流程。用口語批次建立專案與子任務，將會議逐字稿轉成可追溯的待辦，在手機、電腦及 Windows 小視窗查看同一份資料。
+使用原生 JavaScript、Node.js 24 與 SQLite 的單人自架應用，以離線修改、版本核對及確認後才寫入的語音預覽，處理跨裝置待辦接續和修改衝突。Whisper／Ollama 是選用整合，基本展示不需要模型、GPU 或 Android SDK。
 
-這是單人自架工具與面試作品集，不是多人 SaaS。基本功能不需要 AI；Ollama 與 Whisper 為選用服務。
+[固定版本 v2.6.0](https://github.com/yantingque/bullet-journal/tree/v2.6.0) · [技術報告](PORTFOLIO_REPORT.md) · [三分鐘展示](docs/interview-demo.md) · [測試範圍](docs/testing.md) · [安全邊界](SECURITY.md)
 
-![2.2.0 桌面首頁：焦點、行程、任務與自訂區塊](docs/images/dashboard.png)
+> 五張圖片均由本版本的隔離服務與虛構資料產生，沒有個人筆記、帳務、健康、錄音、密碼或私人服務網址。GitHub 提供程式與本機重現方式，不是可直接連線操作的公開網站。
 
-> 所有展示畫面使用隔離資料庫與自製內容，不含實際使用者的筆記、帳務、健康資料或錄音。
+![今日焦點、任務部分進度、日常目標與帳務摘要](docs/screenshots/01-main-dashboard.png)
 
-## 功能與流程
+圖說：同一份展示資料組合出每日任務、接續位置與收支資訊。
 
-| 功能 | 實作內容 |
-| --- | --- |
-| 語音快速新增 | 口語／貼上 → 共用詞彙校正 → 規則解析 → 本地 AI 修飾（選用）→ 精簡預覽 → 勾選提交；最多 30 項，可混合專案、子任務、事件、筆記、日常及生日。 |
-| 任務與專案 | 開始／截止、優先順序、今日焦點、子任務與筆記總覽、橫向時間軸；完成、改期及封存可復原。 |
-| 行事曆與日常 | 週／月／年視圖，週日開週；固定排程、每週目標、生日及達成紀錄。 |
-| 記帳 | 帳戶、收支、轉帳、退款、預算、固定收支、代繳費用；整數分運算與版本核對。 |
-| 會議與上課 | 錄音 → 分段保存／續傳 → Whisper 逐字稿 → 點時間跳播 → AI 摘要 → 勾選待辦轉任務並回連來源。 |
-| 詞彙與回顧 | 共用詞彙、逐字稿校正比對、每日／每週回顧與接續安排。 |
-| 同步與資料保護 | 離線快取及待傳佇列、衝突比較／另存副本、草稿、完整備份校驗與預覽還原。 |
-| 提醒與裝置 | 權限／失敗原因、勿擾、稍後提醒、未查看清單；獨立裝置撤銷、復原碼及 Android 通知列卡片。 |
-| 介面 | A 版暖紙色、深淺模式、手機底部導覽、自訂首頁、全站搜尋與桌面小視窗。 |
+## 從固定版本開始
 
-<table><tr><td width="50%"><img src="docs/images/quick-capture-mobile.png" alt="手機快速新增精簡預覽"></td><td width="50%"><img src="docs/images/meeting-mobile.png" alt="工作進度摘要與範本"></td></tr></table>
-
-## 在本機執行
-
-需要 **Node.js 24 以上**及瀏覽器。不需 AI 模型即可試用基本功能。
+需要 **Node.js 24 以上**及一般瀏覽器。Windows PowerShell、macOS／Linux shell 皆可使用：
 
 ```sh
-git clone https://github.com/yantingque/bullet-journal.git
+git clone --branch v2.6.0 --depth 1 https://github.com/yantingque/bullet-journal.git
 cd bullet-journal
 npm ci
 npm test
+npm run demo
 ```
 
-Windows 雙擊 `Start-Journal.cmd`，或在 PowerShell 執行：
+終端機會列出本次的本機網址及隨機配對碼。開啟該網址並輸入碼，即可使用填好資料的展示。**沒有固定公開密碼，也不必索取開發者資料庫。**
+
+- `demo` 使用 OS 新暫存目錄、隨機埠與合成資料，不載入正常的 `data/`。
+- 每次重新產生配對碼與資料。Ctrl+C 正常停止會清除本次暫存資料；異常斷電可能留下 OS 暫存檔。
+- 展示模式關閉模型呼叫與定時提醒，不假造推論結果或向裝置發通知。
+- 不會自動開啟麥克風、上傳私人檔案或連接既有筆記服務。
+
+### 建議操作
+
+1. 首頁查看「整理抽屜」2／5 格、40% 與接續位置。
+2. 展開「房間整理」，比對子任務部分進度與專案整體完成度。
+3. 按右下角麥克風，直接貼入文字即可驗證，不需允許麥克風：
+
+   ```text
+   明天整理房間分三天做，抽屜已整理2格共5格，下次從第三格繼續
+   ```
+
+4. 按「分類並預覽」，確認前不會新增；可調整進度、日期及父子歸屬。
+5. 記帳 → 對帳清單 → 展示銀行，查看提領與費用；完成任務後試用復原。
+
+![語音專案與子任務預覽](docs/screenshots/02-voice-project-preview.png)
+
+圖說：規則先拆出結構化欄位，日期、進度與歸屬可核對後一次提交。
+
+## 功能與工程做法
+
+| 範圍 | 2.6.0 實作 |
+| --- | --- |
+| 任務／專案 | 開始與截止、優先順序、今日焦點、子任務／筆記總覽、橫向時間軸、部分完成量及接續位置；改期保留進度，完成後可復原。 |
+| 語音新增 | 規則解析專案、子任務、日期、數量／百分比；缺總量不猜分母；先預覽，再以同一批次識別碼提交。 |
+| 帳務 | 整數分、轉帳、提領、費用連動、退款、預算、固定收支；分帳戶核對、明細搜尋篩選及餘額調整明細。 |
+| 行事曆／日常 | 週／月／年、週日開週；固定日期、每週天數／次數目標、生日及達成歷史。 |
+| 同步 | 單筆任務／帳務離線佇列、版本核對、去重、衝突雙版本比較；批次預覽失敗保留，須連線重試。 |
+| 錄音／AI（選用） | IndexedDB 保存、2 MiB 校驗續傳、Whisper、Ollama 摘要、時間戳播放、詞彙校正候選及待辦轉任務。 |
+| 資料保護 | 草稿、完整備份／校驗／預覽還原、裝置撤銷、復原碼及提醒狀態。 |
+
+![專案總覽與部分完成度](docs/screenshots/03-project-progress.png)
+
+圖說：整體完成度按有效子任務比例計算，筆記、封存與刪除不計入。
+
+![對帳、提領及手續費](docs/screenshots/04-finance-reconciliation.png)
+
+圖說：提領 1,000 元加費用 15 元，銀行減 1,015、現金加 1,000，支出只算費用。
+
+## 測試與重新擷取截圖
+
+```sh
+npm ci
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm run screenshots
+```
+
+Linux 缺系統函式庫時，使用 `npx playwright install --with-deps chromium`。
+
+- `npm test`：Node 規則與隔離 HTTP API 測試，不需瀏覽器或模型。
+- `npm run test:e2e`：四組 Playwright 套件加五個截圖流程；使用暫存及忽略的工作目錄，不改已提交圖片。
+- `npm run screenshots`：產生五張 1440×900 圖片至 `docs/screenshots/`。manifest 記錄圖片及關鍵來源雜湊，供核對使用，不是簽章。
+- CI 設定包含 Windows／Ubuntu Node 測試及 Ubuntu Chromium 流程；實際結果請看相同 commit 的 Actions／Checks。
+
+![刻意重現的同步衝突](docs/screenshots/05-sync-conflict-comparison.png)
+
+圖說：以虛構筆記重現另一裝置修改，保留兩端內容，先匯出後再採用版本。
+
+## 正式使用與展示模式分開
+
+`npm run demo` 是暫存示範。保存自己的資料時，另外啟動正常服務：
 
 ```powershell
+# Windows PowerShell
 $env:JOURNAL_SHOW_KEY='1'
 npm start
 ```
 
-macOS／Linux：
-
 ```sh
+# macOS / Linux
 JOURNAL_SHOW_KEY=1 npm start
 ```
 
-在 [localhost:8776](http://localhost:8776) 輸入啟動時產生的配對碼。資料自動建立於 `data/`，不在此庫中。Windows 的 `Open-Journal.vbs` 開啟完整版，`Open-Desktop.cmd` 開啟小視窗。手機需連到同一服務的受信任 HTTPS 來源。
+正常服務預設監聽 `127.0.0.1:8776`，資料放在 `data/`。配對碼僅在 `JOURNAL_SHOW_KEY=1` 時輸出。跨裝置使用需自行設定受信任 HTTPS／私人網路，請勿提交自己的資料或設定。
 
-Android 原始碼及建置方式見 [android/](android/README.md)。公開庫不附個人 APK 或簽章金鑰；自行建置後可安裝。網頁下載入口需要先放入自行建置的 `public/downloads/journal-android.apk`。
+Windows 用 `Open-Desktop.cmd` 開啟完整版，`node desktop.mjs` 開啟小視窗；這是 Chrome／Edge App 模式，不是 Electron。Android 為 Java WebView 加原生通知，容器仍為 2.2.0；本版不附私人簽章或 APK，見 [Android 說明](android/README.md)。
 
-## 架構
+## 模型與平台限制
 
-```mermaid
-flowchart LR
-  UI[手機 PWA／Android WebView／桌面] --> Sync[快取、草稿、待傳與版本核對]
-  Sync --> API[Node.js 24 HTTP API]
-  API --> DB[(SQLite)]
-  UI --> Local[(IndexedDB 錄音片段)]
-  Local --> Upload[分段校驗續傳]
-  Upload --> API
-  API --> Audio[本機音檔]
-  API --> Jobs[持久 AI 工作]
-  Jobs --> Whisper[Python／faster-whisper]
-  Jobs --> Ollama[本機 Ollama]
-  API --> Backup[完整備份與還原]
-  API --> Notice[Web Push／Android 排程]
-```
+- 展示和 CI 不需模型；正式環境設定見 [使用說明](docs/user-guide.md)。Python／GPU 環境須另外準備。
+- 瀏覽器初步聽寫可能由供應商處理，不宣稱完全本地。
+- Whisper auto 模式依音長與 CUDA 可用性嘗試 GPU，門檻尚無效能基準證明。
+- SQLite、快取與備份沒有應用層加密。
+- Android 約 15 分鐘週期背景同步，提醒受省電與系統排程影響，不是精確鬧鐘或秒級同步。
+- 尚無模型準確率、CPU／GPU 基準、覆蓋率及使用者效率數據，詳見技術報告。
 
-- 原生 JavaScript ES modules、CSS、Service Worker，前後端共享規則。
-- SQLite 樂觀版本核對、交易與操作識別碼，避免舊寫入覆蓋及重送重複新增。
-- AI 只有可靠來源時才顯示百分比；Ollama CPU／GPU 取自模型配置，不是即時使用率。
+## 版本與公開範圍
 
-詳細分工見[架構與資料流](docs/architecture.md)。
+固定重現請用 `v2.6.0`；主分支之後可能繼續更新。Web／Node 2.6.0 與 Android 容器 2.2.0 分開編號。圖片可用同一版本的腳本與合成資料生成；日期、埠、配對碼及字型像素可能因時間與作業系統不同。
 
-## 驗證與限制
-
-`npm test` 使用暫存資料庫與隨機配對碼，驗證規則、API、資料版本、批次冪等／回滾、獨立裝置、復原碼、分段錄音與跨服務完整還原，不使用開發者的私人資料或模型。CI 在 Windows 與 Ubuntu 的 Node.js 24 執行。
-
-2.2.0 開發驗收另包含 240 組桌面／手機寬度與明暗模式檢查、本地模型文字整理，以及 Android 編譯／單元測試／lint。這些不是所有手機的鎖屏、省電或送達保證，詳見[測試說明](docs/testing.md)。
-
-初步語音辨識可能使用系統供應商服務；本地 AI 修飾不等於重新訓練 ASR。請核對預覽。Android 提醒與背景同步受系統排程限制；服務關閉時裝置無法取得新同步內容。
-
-公開的是程式、測試與合成畫面。資料庫、錄音、私人備份、配對碼、權杖、模型、服務網址與金鑰均排除，實際保護範圍見[資料與安全邊界](SECURITY.md)。
-
-[操作手冊](docs/user-guide.md) · [面試展示](docs/interview-demo.md) · [更新紀錄](CHANGELOG.md)
+只公開程式、測試、文件與合成展示；不含資料庫、備份、個人帳務／健康／錄音、Cookie、復原碼、模型、私人服務網址、憑證私鑰或 Android keystore。

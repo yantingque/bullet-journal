@@ -358,7 +358,18 @@
         <label>排程提醒<select name="remind" aria-describedby="schedule-hint"><option value="">關閉</option><option value="0">準時</option><option value="5">提前 5 分鐘</option><option value="15">提前 15 分鐘</option><option value="30">提前 30 分鐘</option><option value="60">提前 1 小時</option></select></label>
         <label>上級專案<select name="parentId"></select></label>
       </div>
-      <label>下一步<input name="next" maxlength="300"></label>
+      <fieldset id="entry-progress" class="task-progress-editor" hidden>
+        <legend>任務進度</legend>
+        <label class="check"><input name="trackProgress" type="checkbox">記錄數量或百分比</label>
+        <div class="fields" id="entry-progress-fields" hidden>
+          <label>已完成<input name="progressDone" type="number" min="0" max="1000000" step="any" inputmode="decimal"></label>
+          <label>總量<input name="progressTotal" type="number" min="0.000001" max="1000000" step="any" inputmode="decimal"></label>
+          <label>單位<input name="progressUnit" maxlength="20" placeholder="例如 格、箱、頁或 %"></label>
+        </div>
+        <p id="entry-progress-preview" class="muted" role="status"></p>
+        <p class="muted">例如整理 2／5 格；百分比填 40／100，單位填 %。填滿總量會完成任務；按完成也會填滿進度。重新開啟時請調低已完成數量。改期保留進度。</p>
+      </fieldset>
+      <label><span id="entry-next-label">下一步</span><input name="next" maxlength="300"></label>
       <label>筆記<textarea name="notes" maxlength="12000" rows="3"></textarea></label>
       <button class="quiet" type="button" id="polish-notes" hidden>修飾語句</button>
       <section id="polish-preview" hidden>

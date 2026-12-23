@@ -7,7 +7,7 @@ export function undoableChange(before, after) {
   if (!archived && !completed && !rescheduled) return null;
   const patch = {};
   if (archived) patch.archived = Boolean(before.archived);
-  if (completed) patch.status = before.status;
+  if (completed) { patch.status = before.status; patch.progress = before.progress ?? null; }
   if (rescheduled) {
     for (const key of [...schedule, 'remind', 'dueRemind']) {
       if ((before[key] || '') !== (after[key] || '')) patch[key] = before[key] || '';

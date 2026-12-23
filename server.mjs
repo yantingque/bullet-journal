@@ -24,6 +24,7 @@ import {deviceSessions} from './device-sessions.mjs';
 import {fullBackups} from './full-backup.mjs';
 import {quietUntil} from './public/reminder-plan.mjs';
 import {audioParts} from './audio-parts.mjs';
+import { normalizeEntryProgress } from './public/task-progress.mjs';
 
 const folder = resolve(process.env.JOURNAL_DATA || fileURLToPath(new URL('./data', import.meta.url)));
 mkdirSync(folder, { recursive: true });
@@ -431,16 +432,17 @@ function edit(input, prior, items) {
   const project = items.find(item => item.id === input.parentId && !item.deleted);
   if (input.parentId && (!project || project.type !== 'P' || !['T', 'N'].includes(input.type) || project.id === input.id)) throw new Error('請選擇有效的上級專案');
   if (input.type !== 'P' && items.some(item => item.parentId === input.id)) throw new Error('請先移動這個專案底下的子任務');
+  const { progress, status } = normalizeEntryProgress(input, prior);
   return {
-    id: input.id, title: input.title.trim(), type: input.type, status: input.status,
+    id: input.id, title: input.title.trim(), type: input.type, status, progress,
     notes: input.notes, next: input.next, date: input.date, month: input.month, time: input.time,
     dueDate, dueTime, dueRemind, priority: input.priority, remind: input.remind, parentId: input.parentId || '',
     ...(prior?.sourceMeetingId ? { sourceMeetingId: prior.sourceMeetingId, sourceQuote: prior.sourceQuote,
       sourceActionKey: prior.sourceActionKey } : {}),
     archived: input.archived === true,
-    focus: input.focus === true && input.type === 'T' && input.date === dayKey() && input.status !== 'done' && !input.archived,
+    focus: input.focus === true && input.type === 'T' && input.date === dayKey() && status !== 'done' && !input.archived,
     created: prior?.created || new Date().toISOString(), updated:new Date().toISOString(),
-    completedAt: input.status==='done'?(prior?.status==='done'?prior.completedAt||'':new Date().toISOString()):'',version: (prior?.version || 0) + 1
+    completedAt: status==='done'?(prior?.status==='done'?prior.completedAt||'':new Date().toISOString()):'',version: (prior?.version || 0) + 1
   };
 }
 
@@ -469,7 +471,8 @@ const mime = new Map([['/', 'text/html'], ['/app.mjs', 'text/javascript'], ['/mo
   ['/glossary-ui.mjs', 'text/javascript'],
   ['/finance-model.mjs', 'text/javascript'], ['/finance.mjs', 'text/javascript'], ['/calendar.mjs', 'text/javascript'], ['/android.mjs', 'text/javascript'], ['/paper.css', 'text/css'],
   ['/offline.mjs','text/javascript'], ['/android-model.mjs','text/javascript'],
-  ['/finance-voice.mjs','text/javascript'],
+  ['/finance-voice.mjs','text/javascript'], ['/finance-preferences.mjs','text/javascript'],
+  ['/finance-search.mjs','text/javascript'], ['/finance-history.mjs','text/javascript'], ['/task-progress.mjs','text/javascript'], ['/voice-work.mjs','text/javascript'],
   ['/search.mjs','text/javascript'], ['/search-model.mjs','text/javascript'],
   ['/home-layout.mjs','text/javascript'],
   ['/undo.mjs','text/javascript'],

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { dayKey, types, statuses, meetingKinds, healthMetrics } from './public/model.mjs';
 import { validateGlossary } from './public/glossary.mjs';
 import { emptyFinance, validateFinance } from './public/finance-model.mjs';
+import { validateTaskProgress } from './public/task-progress.mjs';
 
 const limit = 20 * 1024 * 1024;
 const filename = /^journal-(?:manual|daily|before-restore)-[0-9TZ.-]+-[a-f0-9-]+\.json$/;
@@ -55,6 +56,7 @@ export function createBackups(db, dataFolder) {
       unique(p[table], key);
     }
     for (const item of p.entries) {
+      if (item.progress != null) { requireValid(item.type === 'T'); validateTaskProgress(item.progress); }
       requireValid(id(item.id) && Object.hasOwn(types, item.type) && Object.hasOwn(statuses, item.status) &&
         text(item.title, 160) && item.title.trim() && text(item.notes, 12000) && text(item.next, 300) &&
         text(item.date, 10) && (!item.date || date(item.date)) && text(item.time, 5) &&

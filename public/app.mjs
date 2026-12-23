@@ -17,6 +17,7 @@ import { notificationPanel, runtimePanel, wireStatus } from './status.mjs';
 import { deliveryState } from './diagnostics-model.mjs';
 import {productPanel,wireProductivity} from './productivity.mjs';
 import {wireQuickCapture} from './quick-capture.mjs';
+import { normalizeEntryProgress, taskProgressText, projectProgress } from './task-progress.mjs';
 
 const $ = selector => document.querySelector(selector);
 const titles = { calendar: '行事曆', finance: '記帳', glossary: '共用詞彙表', today: '今天', inbox: '捕捉箱', projects: '專案', week: '本週行事曆', future: '行事曆', alerts: '提醒', routines: '日常', notes: '日誌與筆記', meetings: '會議紀錄', tasks: 'AI 任務中心', health: '健康' };
@@ -486,7 +487,8 @@ function itemRow(item, actions = false) {
     <span class="entry-dot type-${item.type}" aria-hidden="true"></span>
     <button class="entry-main" data-action="edit" data-id="${item.id}">
       <strong>${escape(item.title)}</strong><small>${escape(meta)}${project ? ' · ' + escape(project.title) : ''}</small>
-      ${item.next ? `<span class="next-text">${escape(item.next)}</span>` : ''}
+      ${taskProgressText(item) ? `<span class="task-progress-text">${escape(taskProgressText(item))}</span>` : ''}
+      ${item.next ? `<span class="next-text">${item.type === 'T' ? '下次繼續：' : ''}${escape(item.next)}</span>` : ''}
       ${item.sourceMeetingId ? `<small>來源紀錄 · ${escape(state.items.find(source => source.id === item.sourceMeetingId)?.title || '來源已移至垃圾桶或刪除')}</small>` : ''}
     </button>${buttons}</li>`;
 }
@@ -537,7 +539,8 @@ function compactToday() {
       <span>${focus ? '今日焦點' : '下一件事'}</span>
       <strong>${escape(next.title)}</strong>
       ${next.dueDate ? `<small>${escape(deadlineLabel(next))}</small>` : ''}
-      ${next.next ? `<small>${escape(next.next)}</small>` : ''}
+      ${taskProgressText(next) ? `<small>${escape(taskProgressText(next))}</small>` : ''}
+      ${next.next ? `<small>下次繼續：${escape(next.next)}</small>` : ''}
     </button>
     <button class="quiet" data-action="done" data-id="${next.id}" aria-label="完成 ${escape(next.title)}">✓</button>
   </section>` : ''}
@@ -573,7 +576,7 @@ function todayView() {
   const stats=state.financeSummary;
   const notes=state.items.filter(i=>['N','J','A'].includes(i.type)&&!i.archived).sort((a,b)=>(b.updated||b.created||'').localeCompare(a.updated||a.created||'')).slice(0,3);
   const blocks = {
-    focus: `<section class="paper-focus"><small>${focus?'今日焦點':'下一件事'}</small>${next?`<button class="focus-title" data-action="edit" data-id="${next.id}">${next.time||''} ${escape(next.title)}</button><button class="focus-action" data-action="done" data-id="${next.id}">✓ 完成</button>`:'<strong>今天沒有待執行的任務</strong><button class="quiet" data-action="new-today">＋ 新增任務</button>'}</section>`,
+    focus: `<section class="paper-focus"><small>${focus?'今日焦點':'下一件事'}</small>${next?`<div class="focus-content"><button class="focus-title" data-action="edit" data-id="${next.id}">${next.time||''} ${escape(next.title)}</button>${taskProgressText(next) ? `<small class="focus-continuation">${escape(taskProgressText(next))}</small>` : ""}${next.next ? `<small class="focus-continuation">下次繼續：${escape(next.next)}</small>` : ""}</div><button class="focus-action" data-action="done" data-id="${next.id}">✓ 完成</button>`:'<strong>今天沒有待執行的任務</strong><button class="quiet" data-action="new-today">＋ 新增任務</button>'}</section>`,
     events: `<section class="panel events"><h2>今日行程 <span>24 小時制</span></h2>${entryList(events,'今天沒有排定行程。')}</section>`,
     tasks: `<section class="panel tasks"><h2>今日待辦 <span>${tasks.filter(i=>i.status!=='done').length} 項未完成</span></h2>${entryList(tasks,'今天尚無待辦。',true)}</section>`,
     overdue: overdue.length ? `<section class="panel overdue"><h2>逾期未完成 <span>${overdue.length}</span></h2>${entryList(overdue,'',true)}</section>` : '',
@@ -690,17 +693,19 @@ function projectsView() {
       const buckets = projectBuckets(project.id);
       const completed = buckets[1].rows.length;
       const activeTasks = [...buckets[0].rows, ...buckets[1].rows];
+      const progress = projectProgress(state.items, project.id);
       const next = activeTasks.filter(task => task.status !== 'done').sort(byTaskPriority)[0];
       return `<details id="project-${project.id}" class="panel spaced project-tree">
-        <summary><strong>${escape(project.title)}</strong><span>已完成 ${completed} / ${activeTasks.length}</span></summary>
+        <summary><strong>${escape(project.title)}</strong><span>${progress.total ? `整體 ${progress.percent}% · ` : ''}已完成 ${completed} / ${activeTasks.length}</span></summary>
         <div class="project-counts" aria-label="專案內容總覽">${buckets.map(bucket => `<span>${bucket.label} <strong>${bucket.rows.length}</strong></span>`).join('')}</div>
         ${project.notes ? `<p class="project-description">${escape(project.notes)}</p>` : ''}
-        ${activeTasks.length ? `<progress value="${completed}" max="${activeTasks.length}" aria-label="已完成 ${completed} 件，共 ${activeTasks.length} 件"></progress>` : ''}
+        ${activeTasks.length ? `<div class="project-progress"><progress value="${progress.percent}" max="100" aria-label="專案整體完成度 ${progress.percent}%"></progress><small>整體 ${progress.percent}% · 各子任務等比計算，包含部分進度；筆記、封存與刪除項目不計入。</small></div>` : ''}
         ${next ? `<div class="project-next">
           <h3>下一個任務</h3>
           <button class="entry-main" data-action="edit" data-id="${next.id}">
             <strong>${escape(next.title)}</strong>
-            ${next.next ? `<small>${escape(next.next)}</small>` : ''}
+            ${taskProgressText(next) ? `<small>${escape(taskProgressText(next))}</small>` : ''}
+            ${next.next ? `<small>下次繼續：${escape(next.next)}</small>` : ''}
             ${next.date ? `<small>排程 ${escape([next.date, next.time].filter(Boolean).join(' '))}</small>` : ''}
           </button>
         </div>` : ''}
@@ -1308,6 +1313,15 @@ function syncFields() {
   }
   const type = fields.type.value;
   const isTask = type === 'T';
+  $('#entry-next-label').textContent = isTask ? '下次從哪裡繼續' : '下一步';
+  fields.next.placeholder = isTask ? '例如：從右邊第二格抽屜開始' : '';
+  $('#entry-progress').hidden = !isTask;
+  fields.trackProgress.disabled = !isTask;
+  const tracking = isTask && fields.trackProgress.checked;
+  $('#entry-progress-fields').hidden = !tracking;
+  for (const key of ['progressDone', 'progressTotal', 'progressUnit']) fields[key].disabled = !tracking;
+  fields.progressDone.required = fields.progressTotal.required = tracking;
+  updateProgressPreview();
   const hasStatus = isTask || type === 'P';
   const hasScheduleReminder = ['C', 'T', 'E', 'P', 'M'].includes(type) || Boolean(fields.remind.value);
   const fieldVisibility = {
@@ -1345,6 +1359,23 @@ function syncFields() {
   renderEditorProjectItems();
 }
 form.onchange = syncFields;
+function progressFromForm() {
+  const fields = form.elements;
+  return fields.type.value === 'T' && fields.trackProgress.checked
+    ? { done: fields.progressDone.value.trim() === '' ? NaN : Number(fields.progressDone.value),
+        total: fields.progressTotal.value.trim() === '' ? NaN : Number(fields.progressTotal.value), unit: fields.progressUnit.value }
+    : null;
+}
+function updateProgressPreview() {
+  const out = $('#entry-progress-preview');
+  if (form.elements.type.value !== 'T' || !form.elements.trackProgress.checked) { out.textContent = '未設定數量時，以任務完成狀態計算專案進度。'; return; }
+  try {
+    const value = { type: 'T', status: form.elements.status.value, progress: progressFromForm() };
+    const normalized = normalizeEntryProgress(value);
+    out.textContent = taskProgressText({ ...value, ...normalized }) + (normalized.status === 'done' ? ' · 儲存後為完成' : '');
+  } catch (error) { out.textContent = error.message; }
+}
+form.addEventListener('input', event => { if (['progressDone', 'progressTotal', 'progressUnit'].includes(event.target.name)) updateProgressPreview(); });
 quickTypes.onclick = event => {
   const button = event.target.closest('button[data-type]');
   if (!button) return;
@@ -1383,13 +1414,15 @@ function renderEditorProjectItems() {
     return;
   }
   const buckets = projectBuckets(project.id);
+  const progress = projectProgress(state.items, project.id);
   const group = ({ key, label, rows }) => {
     return `<section class="project-bucket" data-project-bucket="${key}"><h4>${label} <span>${rows.length}</span></h4>${rows.length ? `<ul>${rows.map(item => `<li>
       <button type="button" class="project-child" data-related-id="${item.id}">
         <strong>${escape(item.title)}</strong><small>${escape([item.type === 'T' ? statuses[item.status] : '筆記', item.archived ? '已封存' : '', item.date ? '排程 ' + item.date : '', item.dueDate ? deadlineLabel(item) : ''].filter(Boolean).join(' · '))}</small>
+        ${taskProgressText(item) ? `<small>${escape(taskProgressText(item))}</small>` : ''}${item.type === 'T' && item.next ? `<small>下次繼續：${escape(item.next)}</small>` : ''}
       </button></li>`).join('')}</ul>` : `<p class="empty">尚無${label}</p>`}</section>`;
   };
-  box.innerHTML = `<h3>專案內容總覽 <span>${buckets.reduce((sum, bucket) => sum + bucket.rows.length, 0)}</span></h3><p class="muted">點選項目可編輯；已封存的事項也會列出。</p>
+  box.innerHTML = `<h3>專案內容總覽 <span>${buckets.reduce((sum, bucket) => sum + bucket.rows.length, 0)}</span></h3>${progress.total ? `<div class="project-progress"><strong>整體完成度 ${progress.percent}%</strong><progress value="${progress.percent}" max="100" aria-label="專案整體完成度 ${progress.percent}%"></progress><small>已完成 ${progress.completed}／${progress.total} 項；各任務等比計算，包含部分進度，筆記及封存不計入。</small></div>` : '<p class="muted">尚無使用中的子任務，新增後顯示整體完成度。</p>'}<p class="muted">點選項目可編輯；已封存的事項也會列出。</p>
     ${buckets.map(group).join('')}
     <div class="toolbar"><button type="button" class="quiet" data-related-new="T" data-project-id="${project.id}">＋ 子任務</button><button type="button" class="quiet" data-related-new="N" data-project-id="${project.id}">＋ 專案筆記</button></div>`;
 }
@@ -1419,6 +1452,10 @@ function openEditor(item, initial = {}, { quick = false, restoreDraft = true } =
     if (field.type === 'checkbox') field.checked = Boolean(draft[field.name]);
     else field.value = draft[field.name] ?? '';
   }
+  form.elements.trackProgress.checked = Boolean(draft.progress);
+  form.elements.progressDone.value = draft.progress?.done ?? '0';
+  form.elements.progressTotal.value = draft.progress?.total ?? '';
+  form.elements.progressUnit.value = draft.progress?.unit ?? '';
   quickTypes.hidden = !quick;
   saveContinue.hidden = !quick;
   openBatch.hidden = !quick;
@@ -1457,6 +1494,7 @@ const undoUI = wireUndo({ restore: async action => {
 } });
 async function save(data, { recordUndo = true } = {}) {
   const previous = state.items.find(item => item.id === data.id);
+  data = { ...data, ...normalizeEntryProgress(data, previous) };
   const item = await request('item', data);
   revision++;
   state.items = state.items.filter(existing => existing.id !== item.id).concat(item);
@@ -1686,6 +1724,8 @@ form.onsubmit = async event => {
   const data = { ...draft, ...inputs, status: inputs.status || 'open', time: inputs.time || '', remind: inputs.remind || '',
     dueDate: inputs.dueDate || '', dueTime: inputs.dueTime || '', dueRemind: inputs.dueRemind || '',
     parentId: inputs.parentId || '', focus: form.elements.focus.checked };
+  data.progress = progressFromForm();
+  for (const key of ['trackProgress', 'progressDone', 'progressTotal', 'progressUnit']) delete data[key];
   const buttons = form.querySelectorAll('button[type="submit"], #close, #archive, #open-batch, #delete-entry, #voice-skip, #voice-edit-transcript');
   savingEntry = true;
   buttons.forEach(button => { button.disabled = true; });

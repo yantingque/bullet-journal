@@ -38,7 +38,7 @@ export function fullBackups(db,folder,backups){
    if(new Set(p.jobs.map(j=>j.id)).size!==p.jobs.length)throw Error('AI 工作重複。');
    for(const j of p.jobs)if(!validId(j.id)||!['queued','running','completed','failed','cancelled'].includes(j.status)||!j.input||typeof j.input!=='object')throw Error('AI 工作記錄格式無效。');
    for(const item of p.document.payload.entries)if(item.audioId&&!p.audio.some(a=>a.id===item.audioId))throw Error('備份缺少紀錄引用的錄音，尚未變更資料。');
-   for(const [k,v] of Object.entries(p.client))if(!/^(journal-draft:|journal-recording:|journal-home-|journal-voice-)/.test(k)||typeof v!=='string'||v.length>20*1024**2)throw Error('裝置草稿格式無效。');
+   for(const [k,v] of Object.entries(p.client))if(!/^(journal-draft:|journal-recording:|journal-home-|journal-voice-|journal-finance-(?:draft:|preferences))/.test(k)||typeof v!=='string'||v.length>20*1024**2)throw Error('裝置草稿格式無效。');
    const assets=[];for(const a of p.audio){if(!validId(a.id)||!Number.isSafeInteger(a.size)||a.size<=0||a.size>100*1024**2||!/^([a-f0-9]{64})$/.test(a.sha256)||typeof a.mime!=='string'||!/^(audio|video)\/[a-z0-9.+-]+$/.test(a.mime)&&a.mime!=='application/octet-stream')throw Error('錄音資訊無效。');
     const start=offset;offset+=a.size;if(offset>bytes)throw Error('錄音檔不完整。');const hash=createHash('sha256');for await(const chunk of createReadStream(file,{start,end:offset-1}))hash.update(chunk);if(hash.digest('hex')!==a.sha256)throw Error('錄音校驗失敗。');assets.push({...a,start});}
    if(offset!==bytes)throw Error('備份長度不符。');const now=Date.now();for(const [id,v]of previews)if(now-v.time>3600000){await unlink(v.file).catch(()=>{});previews.delete(id);}previews.set(token,{file,p,assets,owner,time:now,revision:revision()});

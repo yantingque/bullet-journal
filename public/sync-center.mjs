@@ -1,14 +1,15 @@
 import { CACHE,QUEUE,readQueue,readCache,queueKey,syncSnapshot,syncLabel,remote,forceReconnect,adoptServerGroup,copyLocalGroup,resetCorruptQueue } from './sync-engine.mjs';
 import { types,statuses } from './model.mjs';
 import { money } from './finance-model.mjs';
+import { taskProgressText } from './task-progress.mjs';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=value=>value&&Number.isFinite(new Date(value).getTime())?new Date(value).toLocaleString('zh-TW',{hour12:false}):'尚無成功紀錄';
 const stateText=s=>({checking:'正在確認連線',online:'服務可連線',offline:'筆記服務離線',unauthorized:'需要重新配對',saving:'正在儲存',syncing:'正在同步本機修改',conflict:'有修改需要核對',pending:'本機已保存，等待同步',synced:'此裝置修改已送達服務',error:'同步未完成',storage:'本機儲存需要檢查'})[s.state]||'等待連線';
 export function offlinePanel(){return `<section class="panel spaced"><h2>連線與同步</h2><p data-sync-summary>${esc(stateText(syncSnapshot()))}</p><p class="muted">右上角狀態可隨時開啟同步中心。離線修改會保存在這台裝置；有衝突時可比較兩邊內容後再決定。</p><div class="toolbar"><button class="quiet" type="button" data-offline="review">開啟同步中心</button><button class="quiet" type="button" data-offline="retry">重新連線</button><button class="quiet" type="button" data-offline="export">匯出待同步資料</button></div></section>`;}
-function financeDescription(op){const input=op.input||{},row=input.row||{},names={transaction:'交易',account:'帳戶',category:'分類',budget:'預算',rule:'固定收支','delete-transaction':'刪除交易','delete-account':'刪除帳戶','delete-rule':'刪除固定收支'};return [names[input.op]||input.op||'帳務修改',row.note||row.name,Number.isSafeInteger(row.amount)?money(row.amount):'',row.date].filter(Boolean).join(' · ');}
+function financeDescription(op){const input=op.input||{},row=input.row||{},names={transaction:'交易','transaction-with-fee':'交易與手續費',reconcile:'核對帳目',account:'帳戶',category:'分類',budget:'預算',rule:'固定收支',balance:'更改餘額','reorder-accounts':'調整帳戶順序','delete-transaction':'刪除交易','delete-account':'刪除帳戶','delete-rule':'刪除固定收支'};return [names[input.op]||input.op||'帳務修改',row.note||row.name,Number.isSafeInteger(row.amount)?money(row.amount):'',row.date,input.fee?'手續費 '+money(input.fee.amount):'',input.op==='reconcile'?(input.ids?.length||0)+' 筆':'' ].filter(Boolean).join(' · ');}
 function itemFields(item,projects=[]){
   if(!item)return '<p class="muted">服務端沒有這筆內容，可能尚未新增或已被移除。</p>';
-  const parent=projects.find(p=>p.id===item.parentId),fields=[['項目',item.title],['分類',types[item.type]],['狀態',['T','P'].includes(item.type)?statuses[item.status]:''],['排程',[item.date,item.time].filter(Boolean).join(' ')],['完成期限',[item.dueDate,item.dueTime].filter(Boolean).join(' ')],['上級專案',item.parentId?(parent?.title||'專案已移除或尚未同步'):''],['封存',item.archived?'已封存':''],['下一步',item.next],['筆記',item.notes]];
+  const parent=projects.find(p=>p.id===item.parentId),fields=[['項目',item.title],['分類',types[item.type]],['狀態',['T','P'].includes(item.type)?statuses[item.status]:''],['排程',[item.date,item.time].filter(Boolean).join(' ')],['完成期限',[item.dueDate,item.dueTime].filter(Boolean).join(' ')],['上級專案',item.parentId?(parent?.title||'專案已移除或尚未同步'):''],['封存',item.archived?'已封存':''],['任務進度',taskProgressText(item)],[item.type==='T'?'下次繼續':'下一步',item.next],['筆記',item.notes]];
   return '<dl class="sync-fields">'+fields.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')+'</dl>';
 }
 export function wireOffline(refresh){
