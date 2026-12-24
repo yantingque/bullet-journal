@@ -8,6 +8,8 @@
 
 > 圖片、fixture、測試與 Web 程式均對應 2.9.0。GitHub 提供原始碼及本機重現方式，沒有可直接登入的公開網站。展示不讀取開發者的資料庫、筆記、帳務、健康資料、錄音或憑證；每次啟動產生新的配對碼。
 
+`main` 另包含 2.9.0 之後的 [Windows 開機啟動去重修正](#windows-開機啟動)。固定標籤 `v2.9.0` 保留原發布內容，不包含此修正；介面與展示資料沒有因此變更。
+
 ![今日焦點、部分進度、日常目標與帳務摘要](docs/screenshots/01-main-dashboard.png)
 
 圖說：同一份合成資料組合出任務接續位置、習慣完成度及收支資訊。
@@ -84,6 +86,52 @@ Linux 缺系統函式庫時改用 `npx playwright install --with-deps chromium`�
 - Windows／Ubuntu Node 與 Ubuntu Chromium 由 GitHub Actions 執行；以該提交的實際結果為準。
 
 ## 部署與限制
+
+### Windows 開機啟動
+
+`main` 的 `Open-AtLogin.vbs` 與 `Start-AtLogin.ps1` 提供獨立的登入啟動入口：
+
+- 使用登入工作階段的命名 Mutex，避免啟動器同時執行兩次。
+- 最多等待 15 秒讓瀏覽器還原上次視窗；已存在可見的子彈筆記 Chrome／Edge 視窗，就不新增視窗。
+- 沒有視窗才呼叫原有 `desktop.mjs`，開啟桌面小視窗，並持有 Mutex 10 秒等候視窗建立。
+- 執行時隱藏主控台；手動的 `Open-Journal.vbs`（完整版）及 `Open-Desktop.cmd`（小視窗）保留原用途。
+
+從最新主分支安裝（已有專案時，先將該目錄更新至最新 `main`）：
+
+```powershell
+git clone https://github.com/yantingque/bullet-journal.git bullet-journal-latest
+cd bullet-journal-latest
+npm ci
+```
+
+在專案根目錄執行以下 PowerShell，建立或更新同名開機捷徑。路徑從目前安裝位置與 Node 指令取得，不需填入帳號、密碼或私人的絕對路徑：
+
+```powershell
+$journalRoot = (Get-Location).Path
+$journalNode = (Get-Command node.exe -ErrorAction Stop).Source
+$journalEntry = Join-Path $journalRoot 'Open-AtLogin.vbs'
+if (-not (Test-Path -LiteralPath $journalEntry)) { throw '請在專案根目錄執行。' }
+$journalStartup = [Environment]::GetFolderPath('Startup')
+$journalShell = New-Object -ComObject WScript.Shell
+$journalLink = $journalShell.CreateShortcut((Join-Path $journalStartup 'Bullet Journal.lnk'))
+$journalLink.TargetPath = Join-Path $env:WINDIR 'System32\wscript.exe'
+$journalLink.Arguments = '"' + $journalEntry + '" "' + $journalNode + '"'
+$journalLink.WorkingDirectory = $journalRoot
+$journalLink.WindowStyle = 7
+$journalLink.Save()
+```
+
+如果曾另外建立不同名稱的開機捷徑或排程，請檢查並保留一個啟動入口。程式依「子彈筆記」視窗標題辨識；未來標題改名或瀏覽器還原超過等候時間，仍可能需要調整。不會自動關閉已存在的重複視窗。
+
+Windows 驗證指令：
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/test-startup.ps1
+```
+
+測試涵蓋已有視窗、沒有視窗、延遲還原與跨程序同時啟動，且不開啟真實筆記畫面。本機另實測連續呼叫：第一次開啟、第二次偵測到既有視窗後略過；尚未以重新開機驗證完整登入時序。
+
+### 一般部署限制
 
 `npm start` 是自己的正式資料入口，會使用 `data/`，與 `npm run demo` 分開。環境變數、配對、備份與 HTTPS 見[操作手冊](docs/user-guide.md)。Windows 的桌面視窗使用 Chrome／Edge App 模式，不是 Electron／Tauri。
 

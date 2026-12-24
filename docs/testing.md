@@ -40,6 +40,14 @@ npm run screenshots 才更新 docs/screenshots/ 的五張 1440×900 圖。資料
 
 .github/workflows/ci.yml 在 Windows／Ubuntu 執行 Node 測試，Ubuntu 安裝 Chromium 執行五組瀏覽器及截圖流程。是否成功以同一提交的 Actions 為準。從 tag 乾淨 clone 後執行 npm ci、npm test、npm run test:e2e，可確認沒有依賴開發者工作區。
 
+`main` 的後續開機啟動修正在 Windows CI 另執行：
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/test-startup.ps1
+```
+
+以注入的視窗探測及啟動動作驗證已有視窗略過、無視窗啟動一次、延遲還原與跨程序 Mutex 排他；同時編譯並執行原生視窗偵測。測試不開啟真實瀏覽器、不讀私人筆記、不修改開機捷徑。這不能代替 Windows 重新登入或開機時序的實機驗證。固定標籤 `v2.9.0` 不含此後續修正。
+
 ## 邊界
 
 本次未重建 Android、未驗證真機通知／背景收音、未量測 CPU／GPU、CER／WER 或模型圖片準確度。健康測試使用合成數值；沒有讀個人健康照片。基本展示關閉模型與定時通知。混合分類語句仍需人工核對，整組規則沒有單次改期。
